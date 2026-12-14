@@ -24,7 +24,9 @@ jobs:
           $base = "https://github.com/pubino/printenician/releases/download/$env:RELEASE_TAG"
           $p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'
           Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/Printenician.exe" -OutFile $p
-          $sums = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt").Content
+          $sumFile = Join-Path $env:TEMP 'Printenician-SHA256SUMS.txt'
+          Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt" -OutFile $sumFile
+          $sums = Get-Content -LiteralPath $sumFile -Raw
           if ($sums.Trim() -notmatch '^([a-fA-F0-9]{64})  Printenician\.exe$') { throw 'Invalid checksum file' }
           if ((Get-FileHash $p -Algorithm SHA256).Hash -ne $Matches[1]) { throw 'Download hash mismatch' }
           Add-Type -AssemblyName UIAutomationClient
@@ -35,7 +37,7 @@ jobs:
                   Start-Sleep -Milliseconds 400
                   $process.Refresh()
                   if ($process.HasExited) { throw 'The application exited during startup' }
-                  if (!$process.MainWindowHandle) { continue }
+                  if ($process.MainWindowHandle -eq [IntPtr]::Zero) { continue }
                   $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
                   $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Open printers')
                   $action = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
