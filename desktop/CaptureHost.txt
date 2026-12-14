@@ -1,0 +1,53 @@
+# Fixed startup command embedded in the desktop application. User selections travel as data.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+function Confirm-Desktop($question) {
+    [Console]::WriteLine($question)
+    if ([Console]::ReadLine() -cne 'yes') { exit 2 }
+}
+try {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        throw 'Application control restricts diagnostics. Ask endpoint IT to approve Printenician.'
+    }
+    $policy = Get-ExecutionPolicy
+    $scopes = @(Get-ExecutionPolicy -List)
+    $env:PRINTDR_INITIAL_POLICY = [string]$policy
+    $env:PRINTDR_INITIAL_SCOPES = ($scopes | ForEach-Object { [string]$_.Scope + '=' + [string]$_.ExecutionPolicy }) -join ', '
+    $managed = @($scopes | Where-Object { $_.Scope -in 'MachinePolicy','UserPolicy' -and $_.ExecutionPolicy -ne 'Undefined' }).Count -gt 0
+    if ($policy -eq 'Restricted') {
+        if ($managed) { throw 'Your organization blocks PowerShell scripts. Ask endpoint IT to authorize printer diagnostics.' }
+        $temporary = if ($scopes.ExecutionPolicy -contains 'AllSigned') { 'AllSigned' } else { 'RemoteSigned' }
+        Confirm-Desktop ('policy ' + $temporary)
+        Set-ExecutionPolicy -Scope Process -ExecutionPolicy $temporary -Force
+        if ((Get-ExecutionPolicy) -ne $temporary) { throw 'Windows could not apply the temporary policy. Contact endpoint IT.' }
+    }
+
+    # Verify the entire capture chain before offering publisher approval or running a script.
+    $certs = @{}
+    foreach ($file in 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1') {
+        $sig = Get-AuthenticodeSignature -LiteralPath $file
+        if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') {
+            throw ('Windows could not verify the signed ' + $file + '. Download a fresh copy of Printenician.')
+        }
+        $certs[$sig.SignerCertificate.Thumbprint] = $sig.SignerCertificate
+    }
+    foreach ($cert in $certs.Values) {
+        $thumb = $cert.Thumbprint
+        if ((Test-Path "Cert:/CurrentUser/Disallowed/$thumb") -or (Test-Path "Cert:/LocalMachine/Disallowed/$thumb")) {
+            throw 'Windows blocks this publisher. Contact endpoint IT.'
+        }
+        if ((Get-ExecutionPolicy) -eq 'Bypass' -or (Test-Path "Cert:/CurrentUser/TrustedPublisher/$thumb") -or (Test-Path "Cert:/LocalMachine/TrustedPublisher/$thumb")) { continue }
+        if ($managed) { throw 'Ask endpoint IT to approve the Princeton University signing certificate for this technician account.' }
+        Confirm-Desktop ('publisher ' + $thumb)
+        $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
+        $store.Open('ReadWrite')
+        try { $store.Add($cert) } finally { $store.Close() }
+    }
+    # The console kit also writes findings to the information stream. Keep the prompt channel separate.
+    $null = & '.\desktop\Capture.ps1' 6>$null 3>$null 4>$null 5>$null
+    exit 0
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}

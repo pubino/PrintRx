@@ -19,6 +19,14 @@ function Save-View($window, $file) {
     $stream = [IO.File]::Create($file)
     try { $encoder.Save($stream) } finally { $stream.Dispose() }
 }
+# GUI captures previously opened an interactive cmd.exe and stalled at its policy prompt.
+$flags = [Reflection.BindingFlags]'Static, NonPublic'
+$workerType = $assembly.GetType('Printenician.CaptureWorker')
+Check ($null -ne $workerType) 'GUI capture requires a windowless worker'
+$info = $workerType.GetMethod('StartInfo', $flags).Invoke($null, @($root.PSObject.BaseObject, $null))
+Check ($info.CreateNoWindow -and !$info.UseShellExecute -and $info.RedirectStandardInput -and $info.RedirectStandardOutput -and $info.RedirectStandardError) 'Worker owns its input and cannot open a console'
+Check ($info.FileName -like '*\powershell.exe' -and $info.Arguments -match '-NonInteractive') 'Worker launches Windows PowerShell directly'
+
 # Construct actual windows and inspect automation peers so a broken resource,
 # inaccessible action, or staff-visible technician control fails the release build.
 foreach ($admin in $false,$true) {
@@ -42,7 +50,7 @@ foreach ($admin in $false,$true) {
     } finally { $window.Close() }
 }
 # Verify the exact binary embeds the scripts the privilege-separated launcher uses.
-foreach ($file in 'desktop/Capture.cmd','desktop/Capture.ps1','staff/Launch.cmd','technician/Probe.ps1','technician/Technician.ps1','Configure-PrintRepair.ps1') {
+foreach ($file in 'desktop/Capture.ps1','staff/Launch.cmd','technician/Probe.ps1','technician/Technician.ps1','Configure-PrintRepair.ps1') {
     $source = [IO.File]::ReadAllBytes((Join-Path $root $file))
     $stream = $assembly.GetManifestResourceStream("kit/$file")
     try {
@@ -56,17 +64,18 @@ foreach ($file in 'desktop/Capture.cmd','desktop/Capture.ps1','staff/Launch.cmd'
 $id = [guid]::NewGuid().ToString('N')
 $dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "PrintDr\Incidents\$id"
 try {
-    # Model an endpoint with the publisher approved, including noninteractive
-    # child processes. Trust only validated leaf certificates for this test.
+    # Permit only the verified capture certificates, and restore this test account on exit.
     $added = @()
+    $oldPolicy = $env:PSExecutionPolicyPreference
     if ($TestApprovedPublisher) {
         $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
         $store.Open('ReadWrite')
-        foreach ($relative in 'Configure-PrintRepair.ps1','desktop/Capture.ps1','staff/PrinterHelp.ps1','technician/Probe.ps1','technician/Technician.ps1') {
+        foreach ($relative in 'desktop/Capture.ps1','technician/Probe.ps1','technician/Technician.ps1') {
             $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $root $relative)
             if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') { throw "Invalid test publisher for $relative" }
-            if (!$store.Certificates.Contains($sig.SignerCertificate)) {
-                $store.Add($sig.SignerCertificate)
+            if (!$store.Certificates.Contains($sig.SignerCertificate) -and
+                !(Test-Path "Cert:/LocalMachine/TrustedPublisher/$($sig.SignerCertificate.Thumbprint)") -and
+                $added.Thumbprint -notcontains $sig.SignerCertificate.Thumbprint) {
                 $added += $sig.SignerCertificate
             }
         }
@@ -81,36 +90,63 @@ try {
     $preview = & (Join-Path $root 'desktop/Capture.ps1') --dry-run
     Check ($preview -like 'Preview:*' -and !(Test-Path -LiteralPath $dir)) 'Desktop preview performs zero writes'
 
-    # Run the same embedded batch entry point used by the GUI. Only approve the
-    # fixed, freshly compiled test resources, preserving the endpoint policy.
-    $flags = [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::NonPublic
+    # Use the GUI worker itself. Declining a locally restricted session must
+    # produce no case, and accepting it must preserve the original policy evidence.
     $kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract', $flags).Invoke($null, @())
     try {
         $worker = Join-Path $kit 'desktop\Capture.ps1'
         Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
-        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'cmd.exe'), '/d /c "desktop\Capture.cmd"')
-        if ($TestApprovedPublisher) { $start.EnvironmentVariables['PSExecutionPolicyPreference'] = 'AllSigned' }
-        $start.WorkingDirectory = $kit
-        $start.UseShellExecute = $false
-        $start.RedirectStandardInput = $true
-        $start.RedirectStandardOutput = $true
-        $start.RedirectStandardError = $true
-        $child = [Diagnostics.Process]::Start($start)
-        $output = $child.StandardOutput.ReadToEndAsync()
-        $errors = $child.StandardError.ReadToEndAsync()
-        try {
-            if (!$TestApprovedPublisher -and (Get-ExecutionPolicy) -eq 'Restricted') { $child.StandardInput.WriteLine('Y') }
-            $child.StandardInput.Close()
-            if (!$child.WaitForExit(180000)) { $child.Kill(); throw 'Packaged capture timed out' }
-            if ($child.ExitCode) { throw ("Packaged capture exited {0}. {1} {2}" -f $child.ExitCode, $output.Result, $errors.Result) }
-        } finally { $child.Dispose() }
+        $run = $workerType.GetMethod('Run', $flags)
+        $env:PSExecutionPolicyPreference = 'Restricted'
+        $questions = [Collections.Generic.List[string]]::new()
+        $decline = [Func[string,bool]]{ param($q) $questions.Add($q); return $false }
+        $cancelled = $false
+        try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline)) }
+        catch { $cancelled = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+        Check ($cancelled -and $questions.Count -eq 1 -and $questions[0] -like 'policy *') 'Restricted policy uses a GUI confirmation'
+        Check (!(Test-Path -LiteralPath $dir)) 'Cancel leaves no case and performs no repair'
+        $questions.Clear()
+        $approvePolicy = [Func[string,bool]]{ param($q) $questions.Add($q); return ($q -like 'policy *') }
+        if ($added.Count) {
+            $cancelled = $false
+            try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $approvePolicy)) }
+            catch { $cancelled = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+            Check ($cancelled -and $questions[-1] -like 'publisher *' -and !(Test-Path $dir)) 'Declining publisher trust stops before capture'
+            $questions.Clear()
+        }
+        $allowKnown = [Func[string,bool]]{
+            param($q)
+            $questions.Add($q)
+            return ($q -like 'policy *' -or ($q -like 'publisher *' -and $added.Thumbprint -contains $q.Substring(10)))
+        }
+        $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $allowKnown))
+        Check ($questions.Count -eq (1 + $added.Count) -and $questions[0] -like 'policy *') 'Consent applies only to the capture process'
+        Check ((Get-ExecutionPolicy) -eq 'Restricted') 'Parent policy stays restricted'
+        if ($TestApprovedPublisher) {
+            $env:PSExecutionPolicyPreference = 'AllSigned'
+            $env:PRINTENICIAN_STEP = '2'
+            $env:PRINTENICIAN_ACTION = 'observation'
+            $env:PRINTENICIAN_PREVIOUS = '001-healthy'
+            $questions.Clear()
+            $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline))
+            Check ($questions.Count -eq 0 -and (Test-Path (Join-Path $dir '002-observation.txt'))) 'Approved AllSigned follow-up needs no prompts'
+        }
+        # Damage only the test extraction and verify the error reaches the desktop before execution.
+        [IO.File]::AppendAllText($worker, '# altered')
+        $env:PSExecutionPolicyPreference = 'AllSigned'
+        $reason = ''
+        try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline)) }
+        catch { $reason = $_.Exception.GetBaseException().Message }
+        Check ($reason -like '*could not verify*Capture.ps1*') 'Invalid signatures return an actionable error'
     } finally { Remove-Item -LiteralPath $kit -Recurse -Force }
     $case = Get-Content -Raw -LiteralPath (Join-Path $dir 'case.json') | ConvertFrom-Json
     $sample = Get-Content -Raw -LiteralPath (Join-Path $dir '001-healthy.json') | ConvertFrom-Json
+    Check ($case.OriginalPolicy -eq 'Restricted') 'Case records the policy before consent'
     Check ($case.Kind -eq 'healthy' -and $sample.Capture -eq 'healthy') 'Known-good case metadata'
     Check ($sample.Snapshot.Service.State -eq 'OK') 'Live Windows service probe'
     Check (Test-Path -LiteralPath (Join-Path $dir '001-healthy.txt')) 'Readable findings'
 } finally {
+    $env:PSExecutionPolicyPreference = $oldPolicy
     if ($store) {
         try { foreach ($cert in $added) { $store.Remove($cert) } } finally { $store.Close() }
     }
