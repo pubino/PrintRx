@@ -53,7 +53,12 @@ namespace Printenician
         T Find<T>(string name) where T : FrameworkElement { return (T)Window.FindName(name); }
         Button Button(string name) { return Find<Button>(name); }
         ComboBox Combo(string name) { return Find<ComboBox>(name); }
-        void Status(string text) { Find<TextBlock>("Status").Text = text; }
+        void Status(string text)
+        {
+            var status = Find<TextBlock>("Status");
+            status.Text = text;
+            status.Visibility = Visibility.Visible;
+        }
 
         public Desktop(bool technicianView)
         {
@@ -61,7 +66,8 @@ namespace Printenician
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window = (Window)XamlReader.Load(layout);
             Find<TextBlock>("Role").Text = technician ? "Technician" : "Staff";
-            if (!technician) { Window.Height = 345; Window.MinHeight = 310; Window.Width = 600; }
+            Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
+            if (!technician) { Window.MinHeight = 300; Window.Width = 600; }
             Find<StackPanel>("Workbench").Visibility = technician ? Visibility.Visible : Visibility.Collapsed;
             Find<TextBlock>("StaffHint").Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
