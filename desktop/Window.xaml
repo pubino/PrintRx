@@ -50,7 +50,7 @@
    <TextBox x:Name="Findings" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Padding="12" MinHeight="88" MaxHeight="220" VerticalScrollBarVisibility="Auto" BorderBrush="#CEDADB" AutomationProperties.Name="Capture findings"/>
    <Expander x:Name="Comparison" Header="Compare saved cases" Visibility="Collapsed" Margin="0,12,0,2"
      FontSize="16" FontWeight="SemiBold">
-    <StackPanel x:Name="CompareBody" Margin="0,12,0,0" FontSize="14">
+    <StackPanel x:Name="CompareBody" Margin="0,12,0,0" TextElement.FontSize="14">
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
       <StackPanel Margin="0,0,8,0"><Label Target="{Binding ElementName=BaselineCase}" Content="_Baseline case" Padding="0"/>
        <ComboBox x:Name="BaselineCase" AutomationProperties.Name="Baseline case" FontWeight="Normal"/>
