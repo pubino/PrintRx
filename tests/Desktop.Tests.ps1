@@ -47,13 +47,16 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('Repair').IsEnabled) 'Restart action availability'
         $role = if ($admin) { 'technician' } else { 'staff' }
         Save-View $window (Join-Path $root "build\$role.png")
-        Check ($window.FindName('Service').IsVisible -eq $admin -and $window.FindName('PrintLog').IsVisible -eq $admin) 'Only Diagnostics displays system status'
+        Check ($window.FindName('Service').IsVisible -and $window.FindName('PrintLog').IsVisible) 'Staff and technicians can read system status on opening'
+        Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
             Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like '*Operational log): *') 'Diagnostic fields have stable labels and values'
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
+            Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
+            Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
             Check (!$window.FindName('Followup').IsVisible) 'Follow-up actions require saved evidence'
@@ -79,6 +82,38 @@ foreach ($cancel in $false,$true) {
         Check ($window.IsVisible -eq $cancel) 'Staff closes only after a successful launch'
     } finally { if ($window.IsVisible) { $window.Close() } }
 }
+# Exercise the same bounded printer worker as Staff. An empty inventory is valid on a printerless PC.
+$inventoryType = $assembly.GetType('Printenician.QueueInventory')
+$inventory = $inventoryType.GetMethod('Read',$flags).Invoke($null,@())
+$instanceFlags = [Reflection.BindingFlags]'Instance,NonPublic'
+$state = $inventoryType.GetField('State',$instanceFlags).GetValue($inventory)
+Check ($state -eq 'OK') "Live staff queue worker completed ($state)"
+$reportType = $assembly.GetType('Printenician.StaffReport')
+$staffReport = $reportType.GetMethod('ReadSystem',$flags).Invoke($null,@('Staff'))
+$readingType = $assembly.GetType('Printenician.PrinterReading')
+$portMethod = $readingType.GetMethod('PortLabel',$flags)
+Check ($portMethod.Invoke($null,@('USB001')) -ceq 'USB001' -and $portMethod.Invoke($null,@('private-print-host')) -match '^Other-[A-F0-9]{20}$') 'Staff reports retain USB ports and redact custom port names'
+$serializer = [Runtime.Serialization.Json.DataContractJsonSerializer]::new($inventoryType)
+$exportPath = [IO.Path]::GetTempFileName()
+try {
+    # The UI needs a display name. Only an opaque queue key may leave the machine in an export.
+    foreach ($fixture in 'OK','Access denied','Timed out') {
+        $rows = if ($fixture -eq 'OK') { @{Name='private-printer-name';Reading=@{QueueKey='opaque-key';Status='Offline';Driver='Example';Port='USB001';QueuedJobs=0}} }
+        $json = @{State=$fixture;Printers=@($rows | Where-Object { $_ })} | ConvertTo-Json -Depth 6
+        $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))
+        try { $data = $serializer.ReadObject($stream) } finally { $stream.Dispose() }
+        $reportType.GetMethod('SetInventory',$instanceFlags).Invoke($staffReport,@($data))
+        $reportType.GetMethod('Export',$instanceFlags).Invoke($staffReport,@($exportPath))
+        $saved = [IO.File]::ReadAllText($exportPath)
+        $doc = $saved | ConvertFrom-Json
+        Check ($doc.Mode -eq 'Staff' -and $doc.PrintSpooler -and $doc.OperationalLog -and $doc.Version -and $doc.CapturedUtc) 'Export identifies capture time, role, build, and independent system reads'
+        if ($fixture -eq 'OK') {
+            Check ($saved -notmatch 'private-printer-name' -and $doc.VisibleQueueCount -eq 1 -and $doc.Queues[0].QueueKey -eq 'opaque-key' -and $doc.Queues[0].QueuedJobs -eq 0) 'Report keeps measured zero jobs and omits private display names'
+        } else {
+            Check ($doc.QueueInventoryStatus -eq $fixture -and $null -eq $doc.VisibleQueueCount) 'Failed inventory retains its cause and never implies zero queues'
+        }
+    }
+} finally { Remove-Item -LiteralPath $exportPath }
 # Drive the rendered panel through the same selectors and button used on an endpoint.
 function Wait-Panel($predicate) {
     $timer = [Diagnostics.Stopwatch]::StartNew()

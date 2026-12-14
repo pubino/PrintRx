@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -23,8 +22,13 @@ namespace Printenician
     public static class Program
     {
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--read-printer-status")
+            {
+                if (Console.IsOutputRedirected) QueueInventory.WriteWorkerResult();
+                return;
+            }
             try
             {
                 var app = new Application();
@@ -47,6 +51,7 @@ namespace Printenician
         readonly bool elevated;
         bool technician;
         ComparisonPanel comparison;
+        StaffReport report;
         readonly Action<ProcessStartInfo> launchElevated;
         bool busy, awaitingPage;
         string caseId, previous, kit;
@@ -75,7 +80,15 @@ namespace Printenician
             Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
             Button("Role").Click += delegate { RunSafely(SwitchMode); };
-            Button("Refresh").Click += delegate { RefreshDiagnostics(); };
+            Button("Refresh").Click += async delegate {
+                if (technician) RefreshDiagnostics(); else await RefreshStaff();
+            };
+            Combo("StaffPrinter").SelectionChanged += delegate { ShowPrinterReading(); };
+            Button("StaffExport").Click += async delegate {
+                if (technician || busy) return;
+                if (report.QueueInventoryStatus == "Not checked") await RefreshStaff();
+                RunSafely(ExportStaff);
+            };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
@@ -156,18 +169,25 @@ namespace Printenician
             Window.MinHeight = technician ? 390 : 220;
             Window.Width = technician ? 740 : 600;
             var show = technician ? Visibility.Visible : Visibility.Collapsed;
-            Find<StackPanel>("Workbench").Visibility = Find<Expander>("Comparison").Visibility = show;
+            var workbench = Find<StackPanel>("Workbench");
+            var comparePanel = Find<Expander>("Comparison");
+            workbench.IsEnabled = comparePanel.IsEnabled = technician;
+            Find<StackPanel>("CompareBody").IsEnabled = technician;
+            var staff = Find<StackPanel>("StaffDiagnostics");
+            staff.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
+            staff.IsEnabled = !technician;
+            workbench.Visibility = comparePanel.Visibility = show;
             var hint = Find<TextBlock>("StaffHint");
             hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
-            if (elevated) hint.Text = "Previewing staff permissions. Restart printing simulates a request. Select Staff (preview) to return to Technician mode.";
+            if (elevated) hint.Text = "Preview reads status using your elevated account. Restart printing is simulated.";
             Find<TextBlock>("Status").Visibility = Visibility.Collapsed;
             Find<TextBox>("Findings").Visibility = technician && previous != null ? Visibility.Visible : Visibility.Collapsed;
             if (technician)
             {
                 if (comparison == null) comparison = new ComparisonPanel(Window);
                 if (Combo("Queue").Items.Count == 0) RefreshQueues();
-                RefreshDiagnostics();
             }
+            RefreshDiagnostics();
             UpdateControls();
         }
 
@@ -185,27 +205,67 @@ namespace Printenician
 
         void RefreshDiagnostics()
         {
-            if (!technician) return;
-            string state;
-            try { using (var service = new ServiceController("Spooler")) state = service.Status.ToString(); }
-            catch (Exception) { state = "Unavailable"; }
-            Find<TextBlock>("Service").Text = "Print Spooler: " + state;
-            string logging;
-            try
-            {
-                using (var log = new EventLogConfiguration("Microsoft-Windows-PrintService/Operational"))
-                    logging = log.IsEnabled ? "Enabled" : "Disabled";
-            }
-            catch (EventLogException) { logging = "Unavailable"; }
-            catch (UnauthorizedAccessException) { logging = "Access denied"; }
-            Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + logging;
+            report = StaffReport.ReadSystem(technician ? "Technician" : elevated ? "Staff preview (elevated account)" : "Staff");
+            ShowDiagnostics();
+        }
+
+        void ShowDiagnostics()
+        {
+            Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
+            Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + report.OperationalLog;
+            if (technician) return;
+            var picker = Combo("StaffPrinter");
+            var previousPrinter = picker.SelectedItem as StaffPrinter;
+            picker.ItemsSource = report.Picker;
+            picker.SelectedItem = previousPrinter == null ? null : report.Picker.Find(p => p.Reading.QueueKey == previousPrinter.Reading.QueueKey);
+            if (picker.SelectedIndex < 0 && picker.Items.Count == 1) picker.SelectedIndex = 0;
+            picker.Visibility = picker.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            Find<Label>("StaffPrinterLabel").Visibility = picker.Visibility;
+            Find<TextBlock>("StaffInventory").Text = report.QueueInventoryStatus == "OK" ? "Visible printers: " + report.VisibleQueueCount :
+                report.QueueInventoryStatus == "Not checked" ? "Refresh status to check your printers." : "Printer inventory: " + report.QueueInventoryStatus;
+            ShowPrinterReading();
+        }
+
+        void ShowPrinterReading()
+        {
+            var item = Combo("StaffPrinter").SelectedItem as StaffPrinter;
+            if (report == null) return;
+            report.SelectedQueueKey = item == null ? null : item.Reading.QueueKey;
+            var text = Find<TextBlock>("StaffReading");
+            if (item == null) { text.Text = ""; return; }
+            var r = item.Reading;
+            text.Text = "Windows queue status: " + (r.Status ?? "Unavailable") +
+                "\nQueued jobs: " + (r.QueuedJobs.HasValue ? r.QueuedJobs.Value.ToString() : "Unavailable") +
+                "\nDriver: " + (r.Driver ?? "Unavailable") + "\nPort: " + (r.Port ?? "Unavailable");
+        }
+
+        async Task RefreshStaff()
+        {
+            await RunBusy("Reading printer status…", async delegate {
+                var fresh = StaffReport.ReadSystem(elevated ? "Staff preview (elevated account)" : "Staff");
+                fresh.SetInventory(await Task.Run((Func<QueueInventory>)QueueInventory.Read));
+                report = fresh;
+                ShowDiagnostics();
+                return "Status checked at " + DateTime.Parse(report.CapturedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime().ToString("T") + ".";
+            }, false);
+        }
+
+        void ExportStaff()
+        {
+            if (technician || busy) return;
+            var dialog = new SaveFileDialog { Title = "Save report for IT", Filter = "Printer status report (*.json)|*.json",
+                FileName = "Printenician-status-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", DefaultExt = ".json" };
+            if (dialog.ShowDialog(Window) != true) return;
+            report.Export(dialog.FileName);
+            Status("Printer status report saved to " + dialog.FileName);
         }
 
         void UpdateControls()
         {
             bool hasCapture = previous != null;
-            foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair", "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" })
-                Button(name).IsEnabled = !busy;
+            foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
+            foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
+            Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy;
             Combo("Queue").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
             Combo("Page").IsEnabled = !busy;
             Button("Healthy").Visibility = Button("Incident").Visibility = hasCapture ? Visibility.Collapsed : Visibility.Visible;
@@ -230,7 +290,7 @@ namespace Printenician
             try { operation(); } catch (Exception ex) { Status(ex.GetBaseException().Message); }
         }
 
-        async Task RunBusy(string message, Func<Task<string>> work)
+        async Task RunBusy(string message, Func<Task<string>> work, bool refreshSystem = true)
         {
             if (busy) return;
             busy = true;
@@ -238,7 +298,7 @@ namespace Printenician
             Status(message);
             try { Status(await work()); }
             catch (Exception ex) { Status(ex.GetBaseException().Message); }
-            finally { busy = false; UpdateControls(); RefreshDiagnostics(); }
+            finally { busy = false; UpdateControls(); if (refreshSystem) RefreshDiagnostics(); }
         }
 
         void OpenSettings()

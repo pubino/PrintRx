@@ -1,6 +1,6 @@
 # Printenician
 
-Diagnose an offline or stalled Windows USB printer while the fault is still present. Staff can open their queue and request an IT-authorized restart. Technicians can capture a working baseline, investigate a fault, and export the evidence for a ticket.
+Diagnose an offline or stalled Windows USB printer while the fault is still present. Staff can save printer status for IT and request an IT-authorized restart. Technicians can capture a working baseline, investigate a fault, and export the evidence for a ticket.
 
 ## Download and run
 
@@ -16,7 +16,13 @@ Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics al
 
 ## When a printer stops printing
 
-**Staff:** Select **Open printers**, choose your USB printer, and open its queue. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
+**Staff workflow in the 0.1.5 QA build**
+
+1. While the printer is stalled, open Printenician normally. **Diagnostics** shows the Print Spooler state and whether Windows is recording print-job history.
+2. Select **Refresh status** and choose the affected printer to see its Windows queue status, waiting job count, driver and port.
+3. Select **Save report for IT…** and attach the JSON file to your ticket. Include the printer model, which application you used and whether a page came out. You can save a report even when the queue cannot be read.
+
+Select **Open printers** to inspect the queue in Windows. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
 
 **IT:** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Select the printer and expected paper size, then choose a workflow.
 

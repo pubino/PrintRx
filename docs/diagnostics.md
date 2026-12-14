@@ -1,5 +1,13 @@
 # Read a printer case
 
+## Staff status report
+
+Open Printenician under the affected account. Use **Refresh status** during the fault, select the printer, then **Save report for IT…**. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
+
+**Disabled** on the Operational log means Windows was not recording that channel at capture time. **Running** means the spooler service was active. Check the printer itself for the page. **Access denied**, **Unavailable**, **Timed out** and null job counts indicate a missing observation. A reported count of zero is a successful measurement. Staff preview uses the elevated account for reads. Run normally as the affected staff member to see their actual queues and permissions.
+
+## Technician case
+
 Start with the numbered `.txt` findings. Open the matching `.json` for probe results, UTC timestamps, and event record numbers. Use **Capture again** after changing one thing so the comparison has a clear interpretation.
 
 In Technician mode, expand **Compare saved cases**. Select a known-good baseline and a separate post-incident case from this account, or browse for a case’s **case.json** or exported ZIP. Each selector defaults to its highest-numbered capture. Choose the incident capture from the time of the fault to investigate a stall, or **after-restart** to inspect recovery. Then select **Compare captures**.
