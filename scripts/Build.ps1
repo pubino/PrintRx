@@ -10,8 +10,9 @@ $refs = @(foreach ($name in 'PresentationCore','PresentationFramework','WindowsB
 })
 $refs += @('/reference:System.Xaml.dll','/reference:System.ServiceProcess.dll','/reference:Microsoft.CSharp.dll','/reference:System.IO.Compression.FileSystem.dll')
 $files = 'Configure-PrintRepair.ps1','Printer Technician.cmd','staff/Launch.cmd','staff/PrinterHelp.ps1','staff/Printer Help.cmd',
-    'technician/Probe.ps1','technician/Technician.ps1','technician/Native Printer Checks.cmd','desktop/Capture.ps1','desktop/Capture.cmd'
+    'technician/Probe.ps1','technician/Technician.ps1','technician/Native Printer Checks.cmd','desktop/Capture.ps1'
 $resources = @(foreach ($file in $files) { '/resource:' + (Join-Path $root $file) + ',kit/' + $file })
 $resources += '/resource:' + (Join-Path $root 'desktop/Window.xaml') + ',Window.xaml'
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/lib:$referenceDir" @refs @resources "/out:$out\Printenician.exe" (Join-Path $root 'desktop/Desktop.cs')
+$resources += '/resource:' + (Join-Path $root 'desktop/CaptureHost.txt') + ',CaptureHost.txt'
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/lib:$referenceDir" @refs @resources "/out:$out\Printenician.exe" (Join-Path $root 'desktop/Desktop.cs') (Join-Path $root 'desktop/CaptureWorker.cs')
 if ($LASTEXITCODE -ne 0) { throw "Desktop compile failed ($LASTEXITCODE)" }

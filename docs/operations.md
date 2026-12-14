@@ -11,16 +11,16 @@ Setup creates the on-demand task `\PrintDr-RestartSpooler`. The selected SID rec
 
 ## If Windows blocks a script
 
-Staff GUI actions use Windows directly. For technician operations, check the separate PowerShell window for prompts.
+Staff GUI actions use Windows directly. Technician captures and restarts show consent, findings, and errors in Printenician. Only **Technician console** opens a terminal.
 
 | Prompt or restriction | Action |
 | --- | --- |
-| Local Restricted policy | Review the offered process-only policy change. It ends when that console closes. |
-| PowerShell asks whether to trust the publisher | Confirm the signature is valid and names **Princeton University**. For signed-script enforcement, have endpoint IT approve the signing publisher for the technician account so background probes can run noninteractively. |
+| Local Restricted policy | Review the offered process-only policy change. Choose **Yes** to use the displayed policy for this operation or **No** to cancel before collection or restart. |
+| Printenician asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
 | Invalid or missing signature on a release file | Download a fresh copy and check the publisher and checksum. |
 | Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
-To use the console independently, extract the [tagged source ZIP](https://github.com/pubino/printenician/archive/refs/tags/v0.1.1.zip) to a local IT-controlled folder. Run **Printer Technician.cmd** as administrator. For the non-elevated console, keep the **staff** folder together and open **Printer Help.cmd**. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
+To use the console independently, extract the **Source code (zip)** for your version from the [releases page](https://github.com/pubino/printenician/releases) to a local IT-controlled folder. Run **Printer Technician.cmd** as administrator. For the non-elevated console, keep the **staff** folder together and open **Printer Help.cmd**. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 ## Remove or deploy
 

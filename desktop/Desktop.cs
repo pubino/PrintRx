@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -93,7 +93,7 @@ namespace Printenician
             {
                 await RunBusy("Technician console is open.", async delegate
                 {
-                    int exit = await StartKitCommand("Printer Technician.cmd", null);
+                    int exit = await OpenTechnicianConsole();
                     return exit == 0 ? "Technician console closed." : "The console ended before completing. Review the message in the console.";
                 });
             };
@@ -208,7 +208,7 @@ namespace Printenician
 
         async Task Capture(string verb)
         {
-            await RunBusy("Collecting printer evidence. Check the PowerShell window for any policy prompt.", async delegate
+            await RunBusy("Collecting printer evidence…", async delegate
             {
                 if (caseId == null) caseId = Guid.NewGuid().ToString("N");
                 ++step;
@@ -218,30 +218,58 @@ namespace Printenician
                     { "QUEUE", Combo("Queue").SelectedIndex > 0 ? (string)Combo("Queue").SelectedItem : "" },
                     { "PAPER", PaperCodes[Combo("Paper").SelectedIndex] }, { "PAGE", PageCodes[Combo("Page").SelectedIndex] }
                 };
-                int exit = await StartKitCommand(@"desktop\Capture.cmd", inputs);
+                string root = GetKit();
+                string error = null;
+                try
+                {
+                    await Task.Run(delegate { CaptureWorker.Run(root, inputs, question =>
+                        Window.Dispatcher.Invoke(new Func<bool>(() => ConfirmCapture(question)))); });
+                }
+                catch (OperationCanceledException) { --step; return "Canceled before capture. You can try again."; }
+                catch (Exception ex) { error = ex.GetBaseException().Message; }
                 string findingsFile = Path.Combine(CaseDirectory, stem + ".txt");
+                string restartResult = null;
                 if (File.Exists(findingsFile))
                 {
                     previous = stem;
                     awaitingPage = verb == "before-restart";
                     Combo("Page").SelectedIndex = 0;
                     var report = Find<TextBox>("Findings");
-                    report.Text = File.ReadAllText(findingsFile);
+                    string[] findings = File.ReadAllLines(findingsFile);
+                    report.Text = string.Join(Environment.NewLine, findings);
+                    if (awaitingPage && findings.Length > 0) restartResult = findings[findings.Length - 1];
                     report.Visibility = Visibility.Visible;
                 }
-                if (exit != 0 || previous != stem) return "Capture did not finish. Check the console message. Any completed evidence is in " + CaseDirectory;
-                return awaitingPage ? "Check the printer, select the physical page result, then choose Capture again." : "Capture saved in " + CaseDirectory;
+                if (error != null) return error + (previous == stem ? " Evidence saved in " + CaseDirectory : "");
+                if (previous != stem) return "Windows finished without saving findings. Try capturing again.";
+                return awaitingPage ? restartResult + " Select the physical page result, then choose Capture again." : "Capture saved in " + CaseDirectory;
             });
         }
 
-        async Task<int> StartKitCommand(string command, Dictionary<string, string> inputs)
+        bool ConfirmCapture(string question)
+        {
+            bool policy = question.StartsWith("policy ", StringComparison.Ordinal);
+            string message = policy
+                ? "Windows restricts scripts on this PC. Use " + question.Substring(7) +
+                  " for this operation? The setting expires when the operation finishes."
+                : "Windows verified the Princeton University signature. Add this signing certificate to your Windows account's Trusted Publishers? " +
+                  "This also approves other scripts signed with this certificate until you or IT remove it.\n\nCertificate thumbprint: " + question.Substring(10);
+            return MessageBox.Show(Window, message, policy ? "Allow printer diagnostics?" : "Trust Princeton University?",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+
+        string GetKit()
         {
             if (!Program.IsAdministrator()) throw new UnauthorizedAccessException("Open Printenician from an administrator-controlled location as administrator.");
             if (kit == null) kit = Kit.Extract();
-            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /c \"" + command + "\"");
+            return kit;
+        }
+
+        async Task<int> OpenTechnicianConsole()
+        {
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /c \"Printer Technician.cmd\"");
+            info.WorkingDirectory = GetKit();
             info.UseShellExecute = false;
-            info.WorkingDirectory = kit;
-            if (inputs != null) foreach (var item in inputs) info.EnvironmentVariables["PRINTENICIAN_" + item.Key] = item.Value;
             using (var proc = Process.Start(info))
             {
                 await Task.Run((Action)proc.WaitForExit);
