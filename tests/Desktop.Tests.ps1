@@ -67,7 +67,8 @@ try {
 
     # Run the same embedded batch entry point used by the GUI. Only approve the
     # fixed, freshly compiled test resources, preserving the endpoint policy.
-    $kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract', 'Static,NonPublic').Invoke($null, @())
+    $flags = [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::NonPublic
+    $kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract', $flags).Invoke($null, @())
     try {
         $worker = Join-Path $kit 'desktop\Capture.ps1'
         Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
