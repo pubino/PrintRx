@@ -15,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.2.0")]
+[assembly: AssemblyVersion("0.2.3.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
