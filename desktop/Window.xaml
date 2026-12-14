@@ -22,7 +22,10 @@
  <DockPanel Background="#F6F8F8">
   <Border DockPanel.Dock="Top" Background="#12393D" Padding="28,19">
    <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="Role" Foreground="#C6E1DF" VerticalAlignment="Center"/>
-    <TextBlock Text="Printenician" FontSize="23" FontWeight="SemiBold" Foreground="White"/></DockPanel>
+    <StackPanel Orientation="Horizontal">
+     <TextBlock Text="Printenician" FontSize="23" FontWeight="SemiBold" Foreground="White"/>
+     <TextBlock x:Name="AppVersion" Margin="9,0,0,0" VerticalAlignment="Center" Foreground="#C6E1DF"/>
+    </StackPanel></DockPanel>
   </Border>
   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="28,22">
    <TextBlock Text="Printer help" FontSize="28" FontWeight="SemiBold"/>

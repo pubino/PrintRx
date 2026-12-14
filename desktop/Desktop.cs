@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -65,6 +65,7 @@ namespace Printenician
             technician = technicianView;
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window = (Window)XamlReader.Load(layout);
+            Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
             Find<TextBlock>("Role").Text = technician ? "Technician" : "Staff";
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
             if (!technician) { Window.MinHeight = 300; Window.Width = 600; }
