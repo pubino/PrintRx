@@ -4,7 +4,9 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -56,6 +58,13 @@ namespace Printenician
             Captures = names.OrderBy(n => long.Parse(CaptureName.Match(n).Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
         }
 
+        internal bool IsEvidenceFile(string destination)
+        {
+            if (string.Equals(destination, SourcePath, StringComparison.OrdinalIgnoreCase)) return true;
+            return !archive && string.Equals(Path.GetDirectoryName(destination), Path.GetDirectoryName(SourcePath), StringComparison.OrdinalIgnoreCase)
+                && Regex.IsMatch(Path.GetFileName(destination), @"^\d+-", RegexOptions.CultureInvariant);
+        }
+
         internal XElement ReadCapture(string name)
         {
             if (!Captures.Contains(name)) throw new InvalidDataException("Select a numbered capture from this case.");
@@ -103,12 +112,13 @@ namespace Printenician
         }
     }
 
+    [DataContract]
     public sealed class ComparisonRow
     {
-        public string Field { get; private set; }
-        public string Baseline { get; private set; }
-        public string Incident { get; private set; }
-        public string Result { get; private set; }
+        [DataMember(Order = 0)] public string Field { get; private set; }
+        [DataMember(Order = 1)] public string Baseline { get; private set; }
+        [DataMember(Order = 2)] public string Incident { get; private set; }
+        [DataMember(Order = 3)] public string Result { get; private set; }
 
         internal ComparisonRow(string field, string baseline, string incident, bool comparable)
         {
@@ -117,23 +127,57 @@ namespace Printenician
         }
     }
 
-    internal sealed class CaseComparison
+    [DataContract]
+    internal sealed class ComparedCapture
     {
-        internal readonly ComparisonRow[] Rows;
-        internal readonly string CaptureTimes;
+        [DataMember] internal readonly string CaseId;
+        [DataMember] internal readonly string Capture;
+        [DataMember] internal readonly string CapturedUtc;
+        internal readonly SavedCase Source;
 
-        CaseComparison(IEnumerable<ComparisonRow> rows, XElement left, XElement right)
+        internal ComparedCapture(SavedCase source, string capture, XElement data)
         {
-            Rows = rows.OrderBy(r => r.Result == "Changed" ? 0 : r.Result == "Incomplete" ? 1 : 2).ToArray();
-            CaptureTimes = "Baseline: " + Time(left) + "   ·   Post-incident: " + Time(right);
+            Source = source;
+            CaseId = source.Id;
+            Capture = capture;
+            DateTimeOffset time;
+            if (DateTimeOffset.TryParse((string)data.Element("Snapshot").Element("Utc"), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out time)) CapturedUtc = time.UtcDateTime.ToString("o", CultureInfo.InvariantCulture);
         }
 
-        static string Time(XElement capture)
+        internal string DisplayTime { get { return CapturedUtc == null ? "Time unavailable" : CapturedUtc.Substring(0, 19).Replace('T', ' ') + " UTC"; } }
+    }
+
+    [DataContract]
+    internal sealed class CaseComparison
+    {
+        [DataMember(Order = 0)] internal readonly ComparedCapture Baseline;
+        [DataMember(Order = 1)] internal readonly ComparedCapture PostIncident;
+        [DataMember(Order = 2)] internal readonly ComparisonRow[] Rows;
+        internal string CaptureTimes { get { return "Baseline: " + Baseline.DisplayTime + "   ·   Post-incident: " + PostIncident.DisplayTime; } }
+
+        CaseComparison(IEnumerable<ComparisonRow> rows, ComparedCapture baseline, ComparedCapture incident)
         {
-            DateTimeOffset utc;
-            string value = (string)capture.Element("Snapshot").Element("Utc");
-            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out utc)
-                ? utc.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) : "Time unavailable";
+            Rows = rows.OrderBy(r => r.Result == "Changed" ? 0 : r.Result == "Incomplete" ? 1 : 2).ToArray();
+            Baseline = baseline;
+            PostIncident = incident;
+        }
+
+        internal void Export(string destination)
+        {
+            destination = Path.GetFullPath(destination);
+            if (Baseline.Source.IsEvidenceFile(destination) || PostIncident.Source.IsEvidenceFile(destination))
+                throw new IOException("Choose a filename outside the source evidence.");
+            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                using (var json = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
+                    new DataContractJsonSerializer(typeof(CaseComparison)).WriteObject(json, this);
+                if (File.Exists(destination)) File.Replace(temp, destination, null);
+                else File.Move(temp, destination);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
         static readonly string[,] Fields = {
@@ -199,7 +243,7 @@ namespace Printenician
             bool bothTested = !string.IsNullOrEmpty(oldPage) && !string.IsNullOrEmpty(newPage) && oldPage != "Untested" && newPage != "Untested";
             rows.Add(new ComparisonRow("Physical page", string.IsNullOrEmpty(oldPage) ? "Untested" : oldPage,
                 string.IsNullOrEmpty(newPage) ? "Untested" : newPage, bothTested));
-            return new CaseComparison(rows, left, right);
+            return new CaseComparison(rows, new ComparedCapture(baseline, before, left), new ComparedCapture(incident, after, right));
         }
     }
 }

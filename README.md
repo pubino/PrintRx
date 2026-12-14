@@ -18,14 +18,16 @@ Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics al
 
 **Staff:** Select **Open printers**, choose your USB printer, and open its queue. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
 
-**IT:** Use a verified copy of the executable in an administrator-controlled folder and select **Run as administrator**. Select the printer and expected paper size, then choose a workflow.
+**IT:** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Select the printer and expected paper size, then choose a workflow.
 
 | Goal | What to do |
 | --- | --- |
 | Record a working baseline | Choose **Capture healthy baseline**. Print one page from the staff member’s usual app. Select the physical result, choose **Capture again**, then **Export case ZIP**. |
 | Diagnose an incident | Choose **Capture incident** before reconnecting, rebooting, or removing the printer. If the queue is missing, select **Whole PC / missing printer**. Read the findings. |
 | Test a spooler restart | Choose **Restart printing**. Approve any policy or publisher prompts in the app. Technician mode saves fresh evidence before requesting the restart. Check the printed page, select its result, and choose **Capture again** to compare. |
-| Compare two cases | Expand **Compare saved cases**. Select the baseline and post-incident cases, choose one numbered capture from each, then select **Compare captures**. Use **Browse** for an exported ZIP or another case folder’s **case.json**. |
+| Compare two cases | Expand **Compare saved cases**. Select the baseline and post-incident cases, choose one numbered capture from each, then select **Compare captures**. Use **Browse** for a ZIP or **case.json**. **Export comparison…** saves the displayed results as JSON. **Clear comparison** resets both selections. |
+
+In **Diagnostics**, **Refresh status** updates the spooler state and shows whether Windows is recording print-job history. Select **Technician** to preview the staff workflow. Restart requests are simulated in preview. Launch normally as the staff member to test actual delegated access.
 
 Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diagnostics. Comparison reads the saved evidence and leaves both cases intact.
 

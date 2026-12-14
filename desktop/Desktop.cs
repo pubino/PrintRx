@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -14,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -43,7 +44,10 @@ namespace Printenician
     public sealed class Desktop
     {
         public Window Window { get; private set; }
-        readonly bool technician;
+        readonly bool elevated;
+        bool technician;
+        ComparisonPanel comparison;
+        readonly Action<ProcessStartInfo> launchElevated;
         bool busy, awaitingPage;
         string caseId, previous, kit;
         int step;
@@ -60,29 +64,32 @@ namespace Printenician
             status.Visibility = Visibility.Visible;
         }
 
-        public Desktop(bool technicianView)
+        public Desktop(bool technicianView) : this(technicianView, Program.IsAdministrator(), StartElevated) { }
+
+        internal Desktop(bool technicianView, bool isElevated, Action<ProcessStartInfo> launch)
         {
-            technician = technicianView;
+            elevated = isElevated;
+            launchElevated = launch;
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window = (Window)XamlReader.Load(layout);
             Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
-            Find<TextBlock>("Role").Text = technician ? "Technician" : "Staff";
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
-            if (!technician) { Window.MinHeight = 300; Window.Width = 600; }
-            Find<StackPanel>("Workbench").Visibility = technician ? Visibility.Visible : Visibility.Collapsed;
-            Find<TextBlock>("StaffHint").Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
+            Button("Role").Click += delegate { RunSafely(SwitchMode); };
+            Button("Refresh").Click += delegate { RefreshDiagnostics(); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
             Combo("Page").SelectedIndex = 0;
-            if (technician) new ComparisonPanel(Window);
-            RefreshQueues();
-            RefreshService();
+            SetMode(technicianView && elevated);
             Button("Settings").Click += delegate { RunSafely(OpenSettings); };
             Button("Repair").Click += async delegate
             {
-                if (MessageBox.Show(Window, "Restarting briefly interrupts every printer on this PC. Waiting pages may print again. Continue?",
+                bool preview = elevated && !technician;
+                string prompt = preview ? "Simulate a staff restart request? Printing will continue running." :
+                    "Restarting briefly interrupts every printer on this PC. Waiting pages may print again. Continue?";
+                if (MessageBox.Show(Window, prompt,
                     "Restart printing?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (preview) { Status("Staff restart simulated. To verify delegated access, run Printenician as the staff member."); return; }
                 if (technician) await Capture("before-restart");
                 else await RunBusy("Waiting for the printing service...", delegate { return Task.Run((Func<string>)RestartAsStaff); });
             };
@@ -110,6 +117,60 @@ namespace Printenician
             UpdateControls();
         }
 
+        static ProcessStartInfo ElevationRequest()
+        {
+            return new ProcessStartInfo(typeof(Desktop).Assembly.Location) {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
+            };
+        }
+
+        static void StartElevated(ProcessStartInfo request)
+        {
+            using (var child = Process.Start(request))
+            {
+                if (child == null) throw new InvalidOperationException("Windows could not start Technician mode.");
+            }
+        }
+
+        void SwitchMode()
+        {
+            if (busy || (comparison != null && comparison.IsBusy)) { Status("Wait for the current operation to finish before switching modes."); return; }
+            if (elevated) { SetMode(!technician); return; }
+            try
+            {
+                launchElevated(ElevationRequest());
+                Window.Close();
+            }
+            catch (Win32Exception ex)
+            {
+                if (ex.NativeErrorCode != 1223) throw;
+                Status("Elevation canceled. Staff mode is still open.");
+            }
+        }
+
+        void SetMode(bool useTechnician)
+        {
+            technician = useTechnician;
+            Button("Role").Content = technician ? "Technician" : elevated ? "Staff (preview)" : "Staff";
+            Button("Role").ToolTip = technician ? "Switch to Staff preview" : "Switch to Technician mode";
+            Window.MinHeight = technician ? 390 : 220;
+            Window.Width = technician ? 740 : 600;
+            var show = technician ? Visibility.Visible : Visibility.Collapsed;
+            Find<StackPanel>("Workbench").Visibility = Find<Expander>("Comparison").Visibility = show;
+            var hint = Find<TextBlock>("StaffHint");
+            hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
+            if (elevated) hint.Text = "Previewing staff permissions. Restart printing simulates a request. Select Staff (preview) to return to Technician mode.";
+            Find<TextBlock>("Status").Visibility = Visibility.Collapsed;
+            Find<TextBox>("Findings").Visibility = technician && previous != null ? Visibility.Visible : Visibility.Collapsed;
+            if (technician)
+            {
+                if (comparison == null) comparison = new ComparisonPanel(Window);
+                if (Combo("Queue").Items.Count == 0) RefreshQueues();
+                RefreshDiagnostics();
+            }
+            UpdateControls();
+        }
+
         void RefreshQueues()
         {
             if (!technician) return;
@@ -122,18 +183,28 @@ namespace Printenician
             Combo("Queue").SelectedIndex = names.Count == 2 ? 1 : 0;
         }
 
-        void RefreshService()
+        void RefreshDiagnostics()
         {
+            if (!technician) return;
             string state;
             try { using (var service = new ServiceController("Spooler")) state = service.Status.ToString(); }
             catch (Exception) { state = "Unavailable"; }
-            Find<TextBlock>("Service").Text = "Print Spooler   /   " + state;
+            Find<TextBlock>("Service").Text = "Print Spooler: " + state;
+            string logging;
+            try
+            {
+                using (var log = new EventLogConfiguration("Microsoft-Windows-PrintService/Operational"))
+                    logging = log.IsEnabled ? "Enabled" : "Disabled";
+            }
+            catch (EventLogException) { logging = "Unavailable"; }
+            catch (UnauthorizedAccessException) { logging = "Access denied"; }
+            Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + logging;
         }
 
         void UpdateControls()
         {
             bool hasCapture = previous != null;
-            foreach (string name in new[] { "Settings", "Repair", "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" })
+            foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair", "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" })
                 Button(name).IsEnabled = !busy;
             Combo("Queue").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
             Combo("Page").IsEnabled = !busy;
@@ -167,7 +238,7 @@ namespace Printenician
             Status(message);
             try { Status(await work()); }
             catch (Exception ex) { Status(ex.GetBaseException().Message); }
-            finally { busy = false; UpdateControls(); RefreshService(); }
+            finally { busy = false; UpdateControls(); RefreshDiagnostics(); }
         }
 
         void OpenSettings()
@@ -262,7 +333,7 @@ namespace Printenician
 
         string GetKit()
         {
-            if (!Program.IsAdministrator()) throw new UnauthorizedAccessException("Open Printenician from an administrator-controlled location as administrator.");
+            if (!technician || !Program.IsAdministrator()) throw new UnauthorizedAccessException("Open Printenician from an administrator-controlled location as administrator.");
             if (kit == null) kit = Kit.Extract();
             return kit;
         }

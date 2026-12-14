@@ -1,7 +1,11 @@
 # Exercise the native reader with the JSON shapes produced by both capture front ends.
+$ErrorActionPreference = 'Stop'
 $source = Join-Path (Split-Path $PSScriptRoot) 'desktop/CaseComparison.cs'
 $testApi = @'
 public static class CompareFixture {
+    public static void Export(string left, string before, string right, string after, string to) {
+        Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after).Export(to);
+    }
     public static string[] Captures(string path) { return new Printenician.SavedCase(path).Captures; }
     public static Printenician.ComparisonRow[] Run(string left, string before, string right, string after) {
         return Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after).Rows;
@@ -50,6 +54,19 @@ try {
     Expect (($rows | Where-Object Field -eq 'Work offline').Baseline -ceq 'false') 'False is a recorded value'
     Expect (($rows | Where-Object Field -eq 'Spooler state').Result -eq 'Same' -and $rows[0].Result -eq 'Changed') 'Changes precede unchanged fields'
     Expect (($rows | Where-Object Field -eq 'Port monitor').Result -eq 'Incomplete') 'Missing historical probes do not imply a match'
+    $dest = Join-Path $dir 'comparison.json'
+    foreach ($attempt in 1,2) { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$dest) }
+    $report = Get-Content $dest -Raw | ConvertFrom-Json
+    Expect ($report.Baseline.CaseId -eq 'baseline-A' -and $report.PostIncident.Capture -eq $names[-1]) 'Export identifies both comparison selections'
+    Expect (([datetimeoffset]$report.Baseline.CapturedUtc) -eq [datetimeoffset]'2026-12-14T12:00:00Z' -and $report.Rows.Count -eq $rows.Count) 'Export contains capture times and all displayed rows'
+    Expect (($report.Rows | Where-Object Field -eq 'Queued jobs').Result -eq 'Incomplete') 'Export preserves incomplete measurements'
+    foreach ($protected in $baseline,$zip,(Join-Path $a '001-healthy.json')) {
+        $hash = (Get-FileHash $protected).Hash
+        $blocked = $false
+        try { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$protected) }
+        catch { $blocked = $_.Exception.GetBaseException().Message -like '*source evidence*' }
+        Expect ($blocked -and (Get-FileHash $protected).Hash -eq $hash) 'Comparison export preserves original inputs'
+    }
     $other = [CompareFixture]::Run($baseline,'001-healthy.json',$incident,$names[0])
     Expect (($other | Where-Object Field -eq 'Default paper').Result -eq 'Same') 'Chosen capture controls the comparison'
     $rejected = $false
