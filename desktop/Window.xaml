@@ -87,6 +87,17 @@
         </Border>
        </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
+      <Border x:Name="TraceGuidance" Visibility="Collapsed" Background="#EDF4F4" BorderBrush="#9DB9B7" BorderThickness="3,0,0,0"
+       Padding="10,6" Margin="0,0,0,8">
+       <StackPanel>
+        <TextBlock Text="What to check" FontWeight="SemiBold"/>
+        <ItemsControl x:Name="NextChecks" AutomationProperties.Name="What to check">
+         <ItemsControl.ItemTemplate><DataTemplate>
+          <TextBlock TextWrapping="Wrap" Margin="0,3,0,1"><Run Text="{Binding Key, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · "/><Run Text="{Binding Value, Mode=OneWay}"/></TextBlock>
+         </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+       </StackPanel>
+      </Border>
       <DataGrid x:Name="TraceSteps" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
        HeadersVisibility="Column" MaxHeight="250" GridLinesVisibility="Horizontal" AlternatingRowBackground="#F3F7F7" AutomationProperties.Name="Print job timeline">
        <DataGrid.Columns>

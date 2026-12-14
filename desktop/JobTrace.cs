@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -67,6 +68,58 @@ namespace Printenician
             var last = Steps.LastOrDefault(s => s.State == "Observed");
             return (last == null ? "No print stage confirmed." : "Last observed stage: " + last.Stage + ".") +
                 " Downstream delivery is unverified.";
+        }
+
+        internal KeyValuePair<string, string>[] NextChecks()
+        {
+            var checks = new List<KeyValuePair<string, string>>();
+            bool handoff = Steps.Any(s => s.Stage == "Port handoff" && s.State == "Observed");
+            foreach (var stage in Steps.GroupBy(s => s.Stage))
+            {
+                var problems = stage.Where(s => s.State == "Blocked" || s.State == "Failed" || s.State == "Error" || s.State == "Timed out").ToArray();
+                if (problems.Length > 0)
+                {
+                    var advice = problems.Select(ProblemAdvice).Distinct();
+                    checks.Add(new KeyValuePair<string, string>(stage.Key, string.Join(" ", advice)));
+                }
+                else if (!handoff && stage.Any(s => s.State == "Unverified" || s.State == "Unavailable" || s.State == "Access denied"))
+                {
+                    if (stage.Key == "Queue")
+                        checks.Add(new KeyValuePair<string, string>("Queue observation", "Open printers and look for the test job. A fast job may already have left the queue."));
+                    if (stage.Key == "Port handoff")
+                        checks.Add(new KeyValuePair<string, string>("Port observation", "Check the printer or saved file for output. For a repeat test, have a technician check Print Job History in Diagnostics first."));
+                    if (stage.Key == "Print Job History" || stage.Key == "Print errors")
+                        checks.Add(new KeyValuePair<string, string>(stage.Key, "Save the trace so IT can check access to the PrintService logs on this PC."));
+                }
+            }
+            if (handoff && PhysicalResult == "No page observed")
+                checks.Add(new KeyValuePair<string, string>("Output", "Confirm the destination, then check its display and output tray. For a file printer, open the saved file."));
+            if (PhysicalResult == "Incorrect output")
+                checks.Add(new KeyValuePair<string, string>("Output", "Compare the printed page with the selected printer’s paper size and printing preferences. Record what differed when sending the trace to IT."));
+            return checks.ToArray();
+        }
+
+        static string ProblemAdvice(TraceStep step)
+        {
+            if (step.State == "Timed out") return "Open printers and check whether the test job is still waiting before sending another page. Save the trace if it continues to stall.";
+            switch (step.Stage)
+            {
+                case "Spooler": return "Use Refresh status to check the Print Spooler. If it stays stopped, save the trace for IT before using Restart printing.";
+                case "Printer driver": return "Use Open printers to confirm the selected printer is installed. If it is listed, send IT the trace so they can check its driver.";
+                case "Submission": return "Open the selected printer’s queue and check for the test job before retrying. If the queue refuses new jobs, ask IT to check print permissions.";
+                case "Page rendering": return "Check the printer’s paper size and printing preferences. Give IT the driver name and the trace if rendering still fails.";
+                case "Spool submission": return "Look for the assigned job in the queue before retrying. If it remains at Spooling, save the trace for IT to inspect the driver and spooler.";
+                case "Queue":
+                    var actions = new List<string>();
+                    if (step.Evidence.Contains("Paused")) actions.Add("Check whether the queue or this job is paused. Resume it if the pause was unintended.");
+                    if (step.Evidence.Contains("Offline")) actions.Add("Check printer power and the USB or network connection, then refresh its status.");
+                    if (step.Evidence.Contains("PaperOut") || step.Evidence.Contains("PaperJam") || step.Evidence.Contains("UserIntervention"))
+                        actions.Add("Check the printer display for a paper, jam, or attention message and follow its instructions.");
+                    return actions.Count > 0 ? string.Join(" ", actions) : "Open printers, select the affected queue, and check the test job and the printer display for an error.";
+                case "Print processor": return "Save the trace for IT. Use the event and record numbers in the timeline to locate the PrintService event and review the Windows error.";
+                case "Port handoff": return "Check the physical connection and printer display. Ask IT to verify the queue’s configured port against a working baseline.";
+                default: return "Check the queue before retrying. Save the trace so IT can inspect the last observed stage.";
+            }
         }
 
         internal void Export(string path) { ReportFile.Save(path, this); }
