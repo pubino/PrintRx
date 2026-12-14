@@ -63,6 +63,30 @@
       <Button x:Name="Export" Content="Export case ZIP"/><Button x:Name="NewCase" Content="New case"/></WrapPanel>
     </StackPanel>
    </StackPanel>
+   <Expander x:Name="TracePanel" Header="Test page and job trace" Margin="0,6,0,8" FontSize="16" FontWeight="SemiBold">
+    <StackPanel Margin="0,8,0,0" TextElement.FontSize="14" TextElement.FontWeight="Normal">
+     <TextBlock x:Name="TraceTarget" Margin="0,0,0,8"/>
+     <Button x:Name="SendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
+     <StackPanel x:Name="TraceResults" Visibility="Collapsed">
+      <TextBlock x:Name="TraceCaption" FontWeight="SemiBold" Margin="0,2,0,6"/>
+      <DataGrid x:Name="TraceSteps" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
+       HeadersVisibility="Column" MaxHeight="250" GridLinesVisibility="Horizontal" AlternatingRowBackground="#F3F7F7" AutomationProperties.Name="Print job timeline">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="68"/>
+        <DataGridTextColumn Header="Stage" Binding="{Binding Stage}" Width="110"/>
+        <DataGridTextColumn Header="Result" Binding="{Binding State}" Width="85"/>
+        <DataGridTextColumn Header="Evidence" Binding="{Binding Evidence}" Width="*"><DataGridTextColumn.ElementStyle>
+         <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+        </DataGridTextColumn.ElementStyle></DataGridTextColumn>
+       </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock x:Name="TraceFinding" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
+      <Label Target="{Binding ElementName=TestOutcome}" Padding="0" Content="Observed output"/>
+      <ComboBox x:Name="TestOutcome" AutomationProperties.Name="Observed test page output"/>
+      <Button x:Name="SaveTrace" Content="Save job trace…" HorizontalAlignment="Left"/>
+     </StackPanel>
+    </StackPanel>
+   </Expander>
    <ProgressBar x:Name="Progress" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6"/>
    <TextBlock x:Name="Status" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,12" FontWeight="SemiBold"/>
    <TextBox x:Name="Findings" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Padding="12" MinHeight="88" MaxHeight="220" VerticalScrollBarVisibility="Auto" BorderBrush="#CEDADB" AutomationProperties.Name="Capture findings"/>

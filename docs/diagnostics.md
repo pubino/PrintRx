@@ -6,6 +6,22 @@ Open Printenician under the affected account. Use **Refresh status** during the 
 
 **Disabled** on the Operational log means Windows was not recording that channel at capture time. **Running** means the spooler service was active. Check the printer itself for the page. **Access denied**, **Unavailable**, **Timed out** and null job counts indicate a missing observation. A reported count of zero is a successful measurement. Staff preview uses the elevated account for reads. Run normally as the affected staff member to see their actual queues and permissions.
 
+## Trace a test page
+
+Select the affected printer and expand **Test page and job trace**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
+
+| Last observation | What to check |
+| --- | --- |
+| Spooler stopped or driver failed to open | Check the service, selected queue and installed driver. |
+| Job ID assigned, rendering or spool submission failed | Windows accepted a job. Check the driver and the reported stage or error code. |
+| Queue paused, offline, or out of paper | Inspect the queue and printer before sending another page. |
+| Print processor error | Use the event record number to inspect the Windows PrintService logs on the PC. |
+| Windows reported port handoff | Look for the page at the printer or open the PDF. Windows cannot verify paper delivery. |
+
+Fast jobs can leave the queue between samples. The monitor checks the local queue and local PrintService logs for up to 20 seconds after submission. Disabled logging, access restrictions, remote print servers and drivers can leave gaps. A blocked driver call ends the trace after 60 seconds. Check the queue before repeating a timed-out test because the first page may still print.
+
+Choose **Observed output** and **Save job trace…** to save the timestamped timeline as JSON. The export uses a queue identifier and omits document titles, owners and output paths.
+
 ## Technician case
 
 To collect print history for an intermittent fault, select **Enable print log** in Technician **Diagnostics** before reproducing it. Windows saves this setting on the PC across app and Windows restarts. Earlier jobs cannot be recovered from a period when the channel was disabled. Select **Disable print log** to stop future events. Previously recorded events remain subject to the channel’s retention settings. **Refresh status** reads the current setting if another administrator or policy changes it.

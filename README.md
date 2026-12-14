@@ -30,7 +30,8 @@ Select **Open printers** to inspect the queue in Windows. If it remains stalled,
 | --- | --- |
 | Record a working baseline | Choose **Capture healthy baseline**. Print one page from the staff member’s usual app. Select the physical result, choose **Capture again**, then **Export case ZIP**. |
 | Diagnose an incident | Choose **Capture incident** before reconnecting, rebooting, or removing the printer. If the queue is missing, select **Whole PC / missing printer**. Read the findings. |
-| Record future print events (0.1.6 QA) | In **Technician → Diagnostics**, select **Enable print log** before reproducing the issue. Windows keeps recording across restarts. Select **Disable print log** to stop recording and retain existing events. |
+| Trace a test page (v0.2.0) | Select the printer, expand **Test page and job trace**, and choose **Send test page**. In Staff mode, use **Refresh status** first. Read the timeline, record **Observed output**, and choose **Save job trace…** for the ticket. |
+| Record future print events | In **Technician → Diagnostics**, select **Enable print log** before reproducing the issue. Windows keeps recording across restarts. Select **Disable print log** to stop recording and retain existing events. |
 | Test a spooler restart | Choose **Restart printing**. Approve any policy or publisher prompts in the app. Technician mode saves fresh evidence before requesting the restart. Check the printed page, select its result, and choose **Capture again** to compare. |
 | Compare two cases | Expand **Compare saved cases**. Select the baseline and post-incident cases, choose one numbered capture from each, then select **Compare captures**. Use **Browse** for a ZIP or **case.json**. **Export comparison…** saves the displayed results as JSON. **Clear comparison** resets both selections. |
 
