@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -74,6 +74,7 @@ namespace Printenician
             Combo("Paper").SelectedIndex = 0;
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
             Combo("Page").SelectedIndex = 0;
+            if (technician) new ComparisonPanel(Window);
             RefreshQueues();
             RefreshService();
             Button("Settings").Click += delegate { RunSafely(OpenSettings); };
