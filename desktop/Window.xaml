@@ -38,11 +38,11 @@
      <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <TextBlock x:Name="Service" Foreground="#405D63"/>
-    <DockPanel Margin="0,2,0,12">
-     <Button x:Name="ChangePrintLog" DockPanel.Dock="Right" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
-       ToolTip="Change print-job logging for this PC, including after a restart."/>
+    <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
      <TextBlock x:Name="PrintLog" Foreground="#405D63" VerticalAlignment="Center"/>
-    </DockPanel>
+     <Button x:Name="ChangePrintLog" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
+       ToolTip="Change print-job logging for this PC, including after a restart."/>
+    </StackPanel>
    <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
     <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
     <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
@@ -56,7 +56,7 @@
      <StackPanel Grid.Column="1"><Label Target="{Binding ElementName=Paper}" Padding="0" Content="_Expected paper"/><ComboBox x:Name="Paper" AutomationProperties.Name="Expected paper"/></StackPanel>
     </Grid>
     <WrapPanel><Button x:Name="Healthy" Content="Capture healthy baseline" Background="#176468" Foreground="White"/>
-     <Button x:Name="Incident" Content="Capture incident"/><Button x:Name="Advanced" Content="Technician console"/></WrapPanel>
+     <Button x:Name="Incident" Content="Capture incident"/><Button x:Name="Advanced" Content="Console"/></WrapPanel>
     <StackPanel x:Name="Followup" Visibility="Collapsed">
      <Label Target="{Binding ElementName=Page}" Padding="0" Content="_Physical page result"/><ComboBox x:Name="Page" AutomationProperties.Name="Physical page result"/>
      <WrapPanel><Button x:Name="Again" Content="Capture again" Background="#176468" Foreground="White"/>

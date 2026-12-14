@@ -51,7 +51,12 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('ChangePrintLog').IsVisible -eq $admin -and $window.FindName('ChangePrintLog').IsEnabled -eq $admin) 'Only technicians can configure print history'
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
-            Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like '*Operational log): *') 'Diagnostic fields have stable labels and values'
+            Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like 'Print Job History: *') 'Diagnostic fields have stable labels and values'
+            $logLabel = $window.FindName('PrintLog')
+            $logButton = $window.FindName('ChangePrintLog')
+            $offset = $logButton.TranslatePoint([Windows.Point]::new(0,0),$logLabel)
+            Check ($offset.X -ge $logLabel.ActualWidth -and $offset.X -le ($logLabel.ActualWidth + 12) -and [math]::Abs($offset.Y + ($logButton.ActualHeight - $logLabel.ActualHeight)/2) -le 2) 'Print history action sits immediately beside its label'
+            Check ($window.FindName('Advanced').Content -ceq 'Console') 'Compact console label'
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))

@@ -115,10 +115,10 @@ namespace Printenician
             Button("NewCase").Click += delegate { ResetCase(); };
             Button("Advanced").Click += async delegate
             {
-                await RunBusy("Technician console is open.", async delegate
+                await RunBusy("Console is open.", async delegate
                 {
                     int exit = await OpenTechnicianConsole();
-                    return exit == 0 ? "Technician console closed." : "The console ended before completing. Review the message in the console.";
+                    return exit == 0 ? "Console closed." : "The console ended before completing. Review the message in the console.";
                 });
             };
             Window.Closing += delegate(object sender, CancelEventArgs args)
@@ -236,7 +236,7 @@ namespace Printenician
         void ShowDiagnostics()
         {
             Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
-            Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + report.OperationalLog;
+            Find<TextBlock>("PrintLog").Text = "Print Job History: " + report.OperationalLog;
             Button("ChangePrintLog").Content = HasLogState
                 ? (report.OperationalLog == "Enabled" ? "Disable print log" : "Enable print log") : "Change print log";
             if (technician) return;
