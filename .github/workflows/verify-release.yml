@@ -1,0 +1,48 @@
+name: Verify public download
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version to verify
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - name: Verify the release asset and launch the Windows GUI
+        shell: powershell
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
+          $base = "https://github.com/pubino/printenician/releases/download/$env:RELEASE_TAG"
+          $p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'
+          Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/Printenician.exe" -OutFile $p
+          $sums = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt").Content
+          if ($sums.Trim() -notmatch '^([a-fA-F0-9]{64})  Printenician\.exe$') { throw 'Invalid checksum file' }
+          if ((Get-FileHash $p -Algorithm SHA256).Hash -ne $Matches[1]) { throw 'Download hash mismatch' }
+          Add-Type -AssemblyName UIAutomationClient
+          $process = Start-Process -FilePath $p -PassThru
+          try {
+              $limit = [datetime]::UtcNow.AddSeconds(30)
+              do {
+                  Start-Sleep -Milliseconds 400
+                  $process.Refresh()
+                  if ($process.HasExited) { throw 'The application exited during startup' }
+                  if (!$process.MainWindowHandle) { continue }
+                  $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+                  $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Open printers')
+                  $action = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+              } until ($action -or [datetime]::UtcNow -gt $limit)
+              if (!$action) { throw 'The downloaded app did not expose its printer action' }
+              Write-Output '2 release checks passed, 0 skipped (published checksum and live application launch).'
+          } finally {
+              if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(5000)) { $process.Kill() } }
+              $process.Dispose()
+          }

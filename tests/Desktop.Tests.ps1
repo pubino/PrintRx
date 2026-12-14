@@ -62,7 +62,32 @@ try {
     $env:PRINTENICIAN_ACTION = 'healthy'
     $env:PRINTENICIAN_PREVIOUS = ''
     $env:PRINTENICIAN_STEP = '1'
-    & (Join-Path $root 'desktop/Capture.ps1')
+    $preview = & (Join-Path $root 'desktop/Capture.ps1') --dry-run
+    Check ($preview -like 'Preview:*' -and !(Test-Path -LiteralPath $dir)) 'Desktop preview performs zero writes'
+
+    # Run the same embedded batch entry point used by the GUI. Only approve the
+    # fixed, freshly compiled test resources, preserving the endpoint policy.
+    $kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract', 'Static,NonPublic').Invoke($null, @())
+    try {
+        $worker = Join-Path $kit 'desktop\Capture.ps1'
+        Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
+        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'cmd.exe'), '/d /c "desktop\Capture.cmd"')
+        $start.WorkingDirectory = $kit
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $child = [Diagnostics.Process]::Start($start)
+        $output = $child.StandardOutput.ReadToEndAsync()
+        $errors = $child.StandardError.ReadToEndAsync()
+        try {
+            if ((Get-ExecutionPolicy) -eq 'Restricted') { $child.StandardInput.WriteLine('Y') }
+            foreach ($index in 1..6) { $child.StandardInput.WriteLine('UNBLOCK') }
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(180000)) { $child.Kill(); throw 'Packaged capture timed out' }
+            if ($child.ExitCode) { throw ("Packaged capture exited {0}. {1} {2}" -f $child.ExitCode, $output.Result, $errors.Result) }
+        } finally { $child.Dispose() }
+    } finally { Remove-Item -LiteralPath $kit -Recurse -Force }
     $case = Get-Content -Raw -LiteralPath (Join-Path $dir 'case.json') | ConvertFrom-Json
     $sample = Get-Content -Raw -LiteralPath (Join-Path $dir '001-healthy.json') | ConvertFrom-Json
     Check ($case.Kind -eq 'healthy' -and $sample.Capture -eq 'healthy') 'Known-good case metadata'

@@ -1,6 +1,15 @@
 #requires -version 5.1
 #requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Alias('dry-run')][switch] $DryRun,
+    [Parameter(ValueFromRemainingArguments)][ValidateSet('--dry-run')][string[]] $Options
+)
 $ErrorActionPreference = 'Stop'
+if ($DryRun -or $Options -contains '--dry-run') {
+    Write-Output 'Preview: collect a case snapshot. A confirmed restart saves this snapshot before requesting a service restart.'
+    return
+}
 . (Join-Path $PSScriptRoot '..\technician\Technician.ps1')
 
 # Only fixed verbs and generated case identifiers cross the desktop boundary.
