@@ -231,7 +231,7 @@ try {
     $method = $trace.GetType().GetMethod('NextChecks',$instanceFlags)
     $checks = $method.Invoke($trace,@())
     Check ($checks.Count -eq 3 -and $checks[1].Key -eq 'Queue' -and $checks[1].Value -like '*paused*' -and $checks[2].Value -like '*before sending another page*') 'Driver, paused queue, and timeout each retain their next steps'
-    $trace.Steps.Clear()
+    $window.FindName('TraceSteps').ItemsSource.Clear()
     foreach ($row in @(@('Queue','Unverified','Job lookup unavailable'),@('Port handoff','Unverified','Missing event'))) {
         $record.Invoke($trace,@($stepCtor.Invoke(@([DateTime]::UtcNow.ToString('o'),$row[0],$row[1],$row[2]))))
     }
