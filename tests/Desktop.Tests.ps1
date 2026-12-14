@@ -418,6 +418,20 @@ try {
             $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline))
             Check ($questions.Count -eq 0 -and (Test-Path (Join-Path $dir '002-selected-queue.txt'))) 'Approved AllSigned follow-up needs no prompts'
         }
+        if ($TestApprovedPublisher) {
+            # Exercise both GUI configuration previews without changing the fixed restart task.
+            $configSig = Get-AuthenticodeSignature -LiteralPath (Join-Path $kit 'Configure-PrintRepair.ps1')
+            $signer = $configSig.SignerCertificate
+            if (!$store.Certificates.Contains($signer) -and $added.Thumbprint -notcontains $signer.Thumbprint) { $added += $signer }
+            $config = $assembly.GetType('Printenician.TechnicianTools').GetMethod('Configure',$flags)
+            $prompts = [Collections.Generic.List[string]]::new()
+            $cancelChange = [Func[string,bool]]{ param($q) $prompts.Add($q); return $false }
+            $null = $config.Invoke($null,@($kit.PSObject.BaseObject,$false,'S-1-5-21-1-2-3-1001',$allowKnown,$cancelChange))
+            $null = $config.Invoke($null,@($kit.PSObject.BaseObject,$true,'',$allowKnown,$cancelChange))
+            Check ($prompts.Count -eq 2 -and $prompts[0] -match 'S-1-5-21-1-2-3-1001' -and $prompts[1] -match 'Remove') 'Signed installer validates setup and removal before prompting for either change'
+            $native = $assembly.GetType('Printenician.TechnicianTools').GetMethod('NativeSample',$flags).Invoke($null,@($kit.PSObject.BaseObject))
+            Check ($native -match 'USB print monitor' -and $native -match 'Print Spooler status') 'Native GUI worker uses the embedded kit without PowerShell'
+        }
         # Damage only the test extraction and verify the error reaches the desktop before execution.
         [IO.File]::AppendAllText($worker, '# altered')
         $env:PSExecutionPolicyPreference = 'AllSigned'

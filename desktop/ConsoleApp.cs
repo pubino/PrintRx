@@ -73,8 +73,9 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
 
         void Elevate()
         {
-            Process.Start(new ProcessStartInfo(typeof(ConsoleApp).Assembly.Location, "--console technician") {
-                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory });
+            using (var child = Process.Start(new ProcessStartInfo(typeof(ConsoleApp).Assembly.Location, "--console technician") {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory }))
+                child.WaitForExit();
         }
 
         public void Dispose() { if (kit != null) Directory.Delete(kit, true); }
@@ -236,11 +237,19 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
         static string Pick(string prompt, string[] choices, bool optional = false)
         {
             for (int i = 0; i < choices.Length; ++i) Console.WriteLine("{0}. {1}", i + 1, choices[i]);
-            string answer = Ask(prompt);
-            if (optional && answer == "") return null;
-            int n;
-            if (!int.TryParse(answer, out n) || n < 1 || n > choices.Length) throw new ArgumentException("Choose a listed number.");
-            return choices[n-1];
+            if (choices.Length == 0)
+            {
+                if (optional) return null;
+                throw new InvalidOperationException("No choices are available.");
+            }
+            while (true)
+            {
+                string answer = Ask(prompt);
+                if (optional && answer == "") return null;
+                int n;
+                if (int.TryParse(answer, out n) && n >= 1 && n <= choices.Length) return choices[n-1];
+                Console.WriteLine("Choose a listed number.");
+            }
         }
 
         void Menu()
@@ -328,7 +337,13 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 {
                     if (action != "before-restart" || Yes("Save fresh evidence and restart printing on this PC?"))
                     {
-                        Console.WriteLine(current.Capture(KitPath, action, queue, paper, onset, page, Policy));
+                        try { Console.WriteLine(current.Capture(KitPath, action, queue, paper, onset, page, Policy)); }
+                        catch (Exception ex)
+                        {
+                            Console.Error.WriteLine(ex.GetBaseException().Message);
+                            if (current.Previous == null) return;
+                            queue = current.Queue;
+                        }
                         Console.WriteLine("Case folder: " + current.DirectoryPath);
                     }
                     else if (current.Previous == null) return;
@@ -341,8 +356,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 {
                     string path = Ask("Case ZIP destination");
                     try { current.Export(path); Console.WriteLine("Case ZIP saved to " + path); }
-                    catch (IOException ex) { Console.Error.WriteLine(ex.Message); }
-                    catch (UnauthorizedAccessException ex) { Console.Error.WriteLine(ex.Message); }
+                    catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); }
                     continue;
                 }
                 if (choice == "S" && string.IsNullOrEmpty(queue))
