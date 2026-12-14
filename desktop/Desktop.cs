@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.Eventing.Reader;
 using System.IO;
-using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -15,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.3.0")]
+[assembly: AssemblyVersion("0.2.4.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -33,6 +32,11 @@ namespace Printenician
             if (args.Length == 1 && args[0] == "--read-printer-status")
             {
                 if (Console.IsOutputRedirected) QueueInventory.WriteWorkerResult();
+                return;
+            }
+            if (args.Length > 0)
+            {
+                Environment.ExitCode = ConsoleApp.Start(args);
                 return;
             }
             try
@@ -60,11 +64,12 @@ namespace Printenician
         StaffReport report;
         JobTrace trace;
         readonly Action<ProcessStartInfo> launchElevated;
-        bool busy, awaitingPage;
-        string caseId, previous, kit;
-        int step;
-        static readonly string[] PageCodes = { "Untested", "PrintedCorrectly", "WrongPaper", "NoPage" };
-        static readonly string[] PaperCodes = { "Unspecified", "Letter", "A4", "Legal" };
+        bool busy;
+        PrintCase current = new PrintCase();
+        string kit;
+        internal static readonly string[] OnsetCodes = { "Unknown", "WakeOrDock", "DuringPrinting" };
+        internal static readonly string[] PageCodes = { "Untested", "PrintedCorrectly", "WrongPaper", "NoPage" };
+        internal static readonly string[] PaperCodes = { "Unspecified", "Letter", "A4", "Legal" };
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Window.FindName(name); }
         Button Button(string name) { return Find<Button>(name); }
@@ -111,6 +116,22 @@ namespace Printenician
             Combo("Queue").SelectionChanged += delegate { UpdateTraceControls(); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
+            Combo("Onset").ItemsSource = new[] { "Unknown", "After wake or docking", "During printing" };
+            Combo("Onset").SelectedIndex = 0;
+            Button("AttachQueue").Click += async delegate { if (technician && !busy) await AttachQueue(); };
+            Button("SetupAccess").Click += async delegate { await ConfigureAccess(false); };
+            Button("RemoveAccess").Click += async delegate { await ConfigureAccess(true); };
+            Button("NativeSample").Click += async delegate {
+                if (!technician || busy) return;
+                var dialog = new SaveFileDialog { Filter = "Text report|*.txt", FileName = "Printenician-native-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt" };
+                if (dialog.ShowDialog(Window) != true) return;
+                await RunBusy("Collecting native checks…", () => Task.Run(delegate {
+                    File.WriteAllText(dialog.FileName, TechnicianTools.NativeSample(GetKit()));
+                    return "Native checks saved to " + dialog.FileName;
+                }));
+            };
+            Button("Devices").Click += delegate { if (technician && !busy) RunSafely(() => TechnicianTools.OpenTool(true)); };
+            Button("Events").Click += delegate { if (technician && !busy) RunSafely(() => TechnicianTools.OpenTool(false)); };
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
             Combo("Page").SelectedIndex = 0;
             SetMode(technicianView && elevated);
@@ -128,7 +149,7 @@ namespace Printenician
             };
             Button("Healthy").Click += async delegate { await Capture("healthy"); };
             Button("Incident").Click += async delegate { await Capture("incident"); };
-            Button("Again").Click += async delegate { await Capture(awaitingPage ? "after-restart" : "observation"); };
+            Button("Again").Click += async delegate { await Capture(current.AwaitingPage ? "after-restart" : "observation"); };
             Button("Export").Click += delegate { RunSafely(Export); };
             Button("NewCase").Click += delegate { ResetCase(); };
             Button("Advanced").Click += async delegate
@@ -210,7 +231,7 @@ namespace Printenician
             hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             if (elevated) hint.Text = "Preview uses your elevated account. Test pages print normally. Restart printing is simulated.";
             Find<TextBlock>("Status").Visibility = Visibility.Collapsed;
-            Find<TextBox>("Findings").Visibility = technician && previous != null ? Visibility.Visible : Visibility.Collapsed;
+            Find<TextBox>("Findings").Visibility = technician && current.Previous != null ? Visibility.Visible : Visibility.Collapsed;
             if (technician)
             {
                 if (comparison == null) comparison = new ComparisonPanel(Window);
@@ -259,19 +280,7 @@ namespace Printenician
         {
             if (!technician || !elevated || busy || !HasLogState) return;
             bool enable = report.OperationalLog == "Disabled";
-            await RunBusy("Saving print log setting…", () => Task.Run(delegate {
-                using (var channel = new EventLogConfiguration(StaffReport.OperationalChannel))
-                {
-                    if (channel.IsEnabled != enable)
-                    {
-                        channel.IsEnabled = enable;
-                        channel.SaveChanges();
-                    }
-                }
-                using (var saved = new EventLogConfiguration(StaffReport.OperationalChannel))
-                    if (saved.IsEnabled != enable) return "Windows did not retain the requested print log setting.";
-                return enable ? "Print log enabled for future jobs on this PC." : "Print log disabled. Existing events are retained.";
-            }));
+            await RunBusy("Saving print log setting…", () => Task.Run(() => TechnicianTools.SetLog(enable)));
         }
 
         bool HasLogState { get { return report.OperationalLog == "Enabled" || report.OperationalLog == "Disabled"; } }
@@ -327,14 +336,17 @@ namespace Printenician
         void UpdateControls()
         {
             UpdateTraceControls();
-            bool hasCapture = previous != null;
+            bool hasCapture = current.Previous != null;
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
             Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
             bool inventoryReady = report != null && report.QueueInventoryStatus != "Not checked";
             Button("Refresh").IsEnabled = !busy && (technician || inventoryReady);
             Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy && inventoryReady;
-            Combo("Queue").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
+            Button("AttachQueue").Visibility = hasCapture && string.IsNullOrEmpty(current.Queue) ? Visibility.Visible : Visibility.Collapsed;
+            foreach (string name in new[] { "SetupAccess", "RemoveAccess", "NativeSample", "Events", "Devices", "AttachQueue" })
+                Button(name).IsEnabled = technician && !busy;
+            Combo("Queue").IsEnabled = Combo("Onset").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
             Combo("Page").IsEnabled = !busy;
             Button("Healthy").Visibility = Button("Incident").Visibility = hasCapture ? Visibility.Collapsed : Visibility.Visible;
             Find<StackPanel>("Followup").Visibility = hasCapture ? Visibility.Visible : Visibility.Collapsed;
@@ -441,9 +453,8 @@ namespace Printenician
 
         void ResetCase()
         {
-            previous = caseId = null;
-            step = 0;
-            awaitingPage = false;
+            current = new PrintCase();
+            Combo("Onset").SelectedIndex = 0;
             Combo("Page").SelectedIndex = 0;
             Find<TextBox>("Findings").Visibility = Visibility.Collapsed;
             Status("Choose a printer for the next case.");
@@ -473,7 +484,7 @@ namespace Printenician
             Status("Select your printer and open its queue to check your waiting job.");
         }
 
-        static string RestartAsStaff()
+        internal static string RestartAsStaff()
         {
             dynamic folder, task;
             DateTime last;
@@ -503,45 +514,56 @@ namespace Printenician
             return "Windows did not confirm the restart. Tell IT the time and whether a page came out.";
         }
 
-        string CaseDirectory { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PrintDr", "Incidents", caseId); } }
+        async Task ConfigureAccess(bool remove)
+        {
+            if (!technician || busy) return;
+            string sid = Find<TextBox>("OperatorSid").Text.Trim();
+            await RunBusy("Checking staff restart access…", () => Task.Run(() =>
+                TechnicianTools.Configure(GetKit(), remove, sid,
+                    question => Window.Dispatcher.Invoke(() => ConfirmCapture(question)),
+                    preview => Window.Dispatcher.Invoke(() => MessageBox.Show(Window, preview, "Staff restart access",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes))));
+        }
+
+        async Task AttachQueue()
+        {
+            if (current.Previous == null || !string.IsNullOrEmpty(current.Queue)) return;
+            RefreshQueues();
+            var names = Combo("Queue").Items.Cast<string>().Skip(1).ToArray();
+            Combo("Queue").SelectedIndex = 0;
+            if (names.Length == 0) { Status("Windows still lists no printers. Try again after the queue reappears."); return; }
+            var picker = new ComboBox { ItemsSource = names, SelectedIndex = names.Length == 1 ? 0 : -1 };
+            var attach = new Button { Content = "Capture this printer", IsDefault = true, Margin = new Thickness(0,8,0,0) };
+            var panel = new StackPanel { Margin = new Thickness(16) };
+            panel.Children.Add(new Label { Content = "Reappearing printer", Target = picker });
+            panel.Children.Add(picker);
+            panel.Children.Add(attach);
+            var dialog = new Window { Owner = Window, Title = "Attach printer to this case", Content = panel, Width = 400,
+                SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            attach.Click += delegate { if (picker.SelectedIndex >= 0) dialog.DialogResult = true; };
+            if (dialog.ShowDialog() != true) return;
+            Combo("Queue").SelectedItem = picker.SelectedItem;
+            await Capture("selected-queue");
+            if (string.IsNullOrEmpty(current.Queue)) Combo("Queue").SelectedIndex = 0;
+        }
 
         async Task Capture(string verb)
         {
-            await RunBusy("Collecting printer evidence…", async delegate
-            {
-                if (caseId == null) caseId = Guid.NewGuid().ToString("N");
-                ++step;
-                string stem = step.ToString("D3") + "-" + verb;
-                var inputs = new Dictionary<string, string> {
-                    { "CASE", caseId }, { "STEP", step.ToString() }, { "ACTION", verb }, { "PREVIOUS", previous ?? "" },
-                    { "QUEUE", Combo("Queue").SelectedIndex > 0 ? (string)Combo("Queue").SelectedItem : "" },
-                    { "PAPER", PaperCodes[Combo("Paper").SelectedIndex] }, { "PAGE", PageCodes[Combo("Page").SelectedIndex] }
-                };
-                string root = GetKit();
-                string error = null;
-                try
-                {
-                    await Task.Run(delegate { CaptureWorker.Run(root, inputs, question =>
-                        Window.Dispatcher.Invoke(new Func<bool>(() => ConfirmCapture(question)))); });
-                }
-                catch (OperationCanceledException) { --step; return "Canceled before capture. You can try again."; }
-                catch (Exception ex) { error = ex.GetBaseException().Message; }
-                string findingsFile = Path.Combine(CaseDirectory, stem + ".txt");
-                string restartResult = null;
-                if (File.Exists(findingsFile))
-                {
-                    previous = stem;
-                    awaitingPage = verb == "before-restart";
-                    Combo("Page").SelectedIndex = 0;
-                    var report = Find<TextBox>("Findings");
-                    string[] findings = File.ReadAllLines(findingsFile);
-                    report.Text = string.Join(Environment.NewLine, findings);
-                    if (awaitingPage && findings.Length > 0) restartResult = findings[findings.Length - 1];
-                    report.Visibility = Visibility.Visible;
-                }
-                if (error != null) return error + (previous == stem ? " Evidence saved in " + CaseDirectory : "");
-                if (previous != stem) return "Windows finished without saving findings. Try capturing again.";
-                return awaitingPage ? restartResult + " Select the physical page result, then choose Capture again." : "Capture saved in " + CaseDirectory;
+            if (!technician || busy) return;
+            string queue = TestDestination(), paper = PaperCodes[Combo("Paper").SelectedIndex],
+                onset = OnsetCodes[Combo("Onset").SelectedIndex], page = PageCodes[Combo("Page").SelectedIndex];
+            await RunBusy("Collecting printer evidence…", async delegate {
+                string findings;
+                try {
+                    findings = await Task.Run(() => current.Capture(GetKit(), verb, queue, paper, onset, page,
+                        question => Window.Dispatcher.Invoke(() => ConfirmCapture(question))));
+                } catch (OperationCanceledException) { return "Canceled before capture. You can try again."; }
+                Combo("Page").SelectedIndex = 0;
+                var box = Find<TextBox>("Findings");
+                box.Text = findings;
+                box.Visibility = Visibility.Visible;
+                return current.AwaitingPage ? findings.Split('\n').Last().Trim() + " Select the physical page result, then choose Capture again."
+                    : "Capture saved in " + current.DirectoryPath;
             });
         }
 
@@ -566,9 +588,7 @@ namespace Printenician
 
         async Task<int> OpenTechnicianConsole()
         {
-            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /c \"Printer Technician.cmd\"");
-            info.WorkingDirectory = GetKit();
-            info.UseShellExecute = false;
+            var info = new ProcessStartInfo(typeof(Desktop).Assembly.Location, "--console technician") { UseShellExecute = true };
             using (var proc = Process.Start(info))
             {
                 await Task.Run((Action)proc.WaitForExit);
@@ -578,20 +598,10 @@ namespace Printenician
 
         void Export()
         {
-            var dialog = new SaveFileDialog { Filter = "ZIP archive|*.zip", FileName = "Printenician-" + caseId + ".zip" };
+            var dialog = new SaveFileDialog { Filter = "ZIP archive|*.zip", FileName = "Printenician-" + current.Id + ".zip" };
             if (dialog.ShowDialog(Window) != true) return;
-            string destination = Path.GetFullPath(dialog.FileName);
-            if (destination.StartsWith(CaseDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose a location outside the case folder.");
-            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                ZipFile.CreateFromDirectory(CaseDirectory, temp);
-                if (File.Exists(destination)) File.Replace(temp, destination, null);
-                else File.Move(temp, destination);
-                Status("Case ZIP saved to " + destination);
-            }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            current.Export(dialog.FileName);
+            Status("Case ZIP saved to " + dialog.FileName);
         }
     }
 
