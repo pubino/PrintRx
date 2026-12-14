@@ -1,5 +1,17 @@
 @echo off
 setlocal DisableDelayedExpansion
+set "root=%~dp0.."
+set "app=%root%\Printenician.exe"
+if exist "%app%" goto app
+set "app=%~dp0Printenician.exe"
+if exist "%app%" goto app
+set "app=%root%\build\Printenician.exe"
+if exist "%app%" goto app
+if exist "%root%\scripts\Build.cmd" (
+    call "%root%\scripts\Build.cmd" || exit /b 1
+    goto app
+)
+echo Script-only kit. For the full console, place Printenician.exe beside the launcher.
 set "PRINTDR_STAFF_DIR=%~dp0"
 set "PRINTDR_PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PRINTDR_PS=%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
@@ -53,3 +65,11 @@ if not "%PRINTDR_RESULT%"=="0" echo Printer Help did not complete. Review the me
 if "%PRINTDR_MODE%"=="Technician" if "%PRINTDR_RESULT%"=="1" echo For built-in checks without PowerShell, open Native Printer Checks.cmd in the technician folder.
 pause
 exit /b %PRINTDR_RESULT%
+
+:app
+if /i "%PRINTDR_MODE%"=="Technician" (
+    start "" /b /wait "%app%" --console technician
+) else (
+    start "" /b /wait "%app%" --console staff
+)
+exit /b %errorlevel%

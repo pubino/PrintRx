@@ -2,23 +2,14 @@
 setlocal DisableDelayedExpansion
 set "sysdir=%SystemRoot%\System32"
 if exist "%SystemRoot%\Sysnative\sc.exe" set "sysdir=%SystemRoot%\Sysnative"
+if "%~1"=="--sample" goto sample
 set "caseDir=%LOCALAPPDATA%\PrintDr\Incidents\Native-%RANDOM%-%RANDOM%-%RANDOM%"
 mkdir "%caseDir%" || goto failed
 set /a number=0
 :capture
 set /a number+=1
 set "report=%caseDir%\sample-%number%.txt"
-> "%report%" echo Native printer checks %date% %time%
->> "%report%" echo Print Spooler status and process ID
-"%sysdir%\sc.exe" queryex Spooler >> "%report%" 2>&1
->> "%report%" echo RPC service status
-"%sysdir%\sc.exe" query RpcSs >> "%report%" 2>&1
->> "%report%" echo Spooler startup setting
-"%sysdir%\reg.exe" query "HKLM\SYSTEM\CurrentControlSet\Services\Spooler" /v Start >> "%report%" 2>&1
->> "%report%" echo USB print monitor driver registration
-"%sysdir%\reg.exe" query "HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors\USB Monitor" /v Driver >> "%report%" 2>&1
->> "%report%" echo PrintService Admin log availability and record count
-"%sysdir%\wevtutil.exe" gli "Microsoft-Windows-PrintService/Admin" >> "%report%" 2>&1
+call :sample > "%report%"
 type "%report%"
 echo Saved "%report%"
 :menu
@@ -47,3 +38,17 @@ goto menu
 echo Native printer checks could not continue.
 pause
 exit /b 1
+
+:sample
+echo Native printer checks %date% %time%
+echo Print Spooler status and process ID
+"%sysdir%\sc.exe" queryex Spooler 2>&1
+echo RPC service status
+"%sysdir%\sc.exe" query RpcSs 2>&1
+echo Spooler startup setting
+"%sysdir%\reg.exe" query "HKLM\SYSTEM\CurrentControlSet\Services\Spooler" /v Start 2>&1
+echo USB print monitor driver registration
+"%sysdir%\reg.exe" query "HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors\USB Monitor" /v Driver 2>&1
+echo PrintService Admin log availability and record count
+"%sysdir%\wevtutil.exe" gli "Microsoft-Windows-PrintService/Admin" 2>&1
+exit /b 0

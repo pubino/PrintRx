@@ -1,14 +1,15 @@
 # Build and verify
 
-On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and the .NET Framework 4.8 targeting pack. The Windows Server 2022 CI image supplies these. From the repository root, run:
+On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and its included C# compiler. The build prefers the 4.8 targeting pack when installed and otherwise uses the framework’s WPF assemblies. The Windows Server 2022 CI image supplies these. From the repository root, run:
 
 ```powershell
 .\scripts\Build.ps1
 .\tests\Check.ps1
+.\tests\Console.Tests.ps1
 .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
 ```
 
-Run the desktop suite in an elevated STA Windows PowerShell session. It renders staff and technician windows, checks accessible controls and embedded resources, and exercises the windowless capture worker under Restricted and AllSigned policies. It verifies cancellation before data collection and saves a read-only baseline in a temporary case. On the test PC it enables and disables the PrintService Operational channel and restores the original setting. The desktop suite also compares two synthetic local cases through the WPF panel. The portable suite checks folder and ZIP comparisons, incomplete evidence and capture selection. It includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
+Run the console and desktop suites in an elevated STA Windows PowerShell session. The console suite launches the compiled executable with redirected streams and checks exit codes, role restrictions and exported evidence. It renders staff and technician windows, checks accessible controls and embedded resources, and exercises the windowless capture worker under Restricted and AllSigned policies. It verifies cancellation before data collection and saves a read-only baseline in a temporary case. On the test PC it enables and disables the PrintService Operational channel and restores the original setting. The desktop suite also compares two synthetic local cases through the WPF panel. The portable suite checks folder and ZIP comparisons, incomplete evidence and capture selection. It includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
 
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 

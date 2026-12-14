@@ -1,0 +1,61 @@
+#requires -version 5.1
+# Exercise the shipped Windows-subsystem EXE, including redirection and process exit codes.
+$ErrorActionPreference = 'Stop'
+$exe = Join-Path (Split-Path $PSScriptRoot) 'build\Printenician.exe'
+$dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('Printenician checks ' + [guid]::NewGuid()))).FullName
+$count = 0
+function Check($value, $label) {
+    if (!$value) { throw $label }
+    $script:count++
+}
+function Run($line, $inputText = '') {
+    $info = [Diagnostics.ProcessStartInfo]::new($exe, $line)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $info.RedirectStandardError = $info.RedirectStandardInput = $true
+    $p = [Diagnostics.Process]::Start($info)
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.Write($inputText)
+        $p.StandardInput.Close()
+        if (!$p.WaitForExit(75000)) { $p.Kill(); throw "Command timed out: $line" }
+        return @{ Code = $p.ExitCode; Text = $out.Result; Error = $err.Result }
+    } finally { $p.Dispose() }
+}
+try {
+    $r = Run '--cli version'
+    Check ($r.Code -eq 0 -and $r.Text.Trim() -eq [Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3)) 'CLI version comes from the shipped EXE'
+    $file = Join-Path $dir 'status.json'
+    $r = Run ('--cli status --out "' + $file + '"')
+    $report = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+    Check ($r.Code -eq 0 -and $r.Text -match 'Print Spooler:' -and $report.PrintSpooler -and $report.OperationalLog) 'Headless report retains independent service and history readings'
+    $r = Run '--cli test-page --printer'
+    Check ($r.Code -ne 0 -and $r.Error -match 'missing' -and !$r.Text) 'Missing explicit printer fails before submission'
+    $r = Run '--cli log invalid'
+    Check ($r.Code -ne 0 -and $r.Error -match 'enabled, disabled') 'Invalid persistent log selection is rejected'
+    $r = Run '--console staff' ("L`r`nR`r`ny`r`n`r`n")
+    Check ($r.Text -match 'Staff preview' -and $r.Text -match 'restart simulated' -and $r.Error -match 'requires Technician') 'Elevated staff preview denies technician commands and simulates restart'
+
+    $case = Join-Path $dir 'case'
+    $null = mkdir $case
+    Set-Content -LiteralPath "$case\case.json" '{"Schema":1,"Kind":"healthy","Incident":"test"}'
+    Set-Content -LiteralPath "$case\001-healthy.json" '{"Number":1,"Capture":"healthy","Snapshot":{"Service":{"State":"OK","Rows":[{"State":"Running"}]}}}'
+    Set-Content -LiteralPath "$case\002-observation.json" '{"Number":2,"Capture":"observation","Snapshot":{"Service":{"State":"OK","Rows":[{"State":"Stopped"}]}}}'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = Join-Path $dir 'case.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($case,$zip)
+    Set-Content -LiteralPath "$case\case.json" '{"Schema":1,"Kind":"healthy","Incident":"baseline"}'
+    $r = Run ('--cli captures "' + $zip + '"')
+    Check ($r.Code -eq 0 -and $r.Text -match '001-healthy.json' -and $r.Text -match '002-observation.json') 'List selectable ZIP captures'
+    $diff = Join-Path $dir 'comparison.json'
+    $r = Run ('--cli compare --baseline "' + $case + '" --before 001-healthy.json --incident "' + $zip + '" --out "' + $diff + '"')
+    Check ($r.Code -eq 0) ("Compare exit and diagnostics: " + $r.Error)
+    $row = (Get-Content -LiteralPath $diff -Raw | ConvertFrom-Json).Rows | Where-Object Field -eq 'Spooler state'
+    Check ($r.Code -eq 0 -and $row.Result -eq 'Changed' -and $row.Baseline -eq 'Running' -and $row.Incident -eq 'Stopped') 'Export selected baseline against latest ZIP capture in the GUI direction'
+
+    $native = & (Join-Path (Split-Path $PSScriptRoot) 'technician\Native Printer Checks.cmd') --sample
+    Check ($LASTEXITCODE -eq 0 -and $native -match 'RPC service status' -and $native -match 'USB print monitor driver registration') 'Native sample executes without opening an interactive menu'
+} finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+if (!$count) { throw 'No console checks ran' }
+Write-Output "$count Windows console checks passed, 0 skipped."

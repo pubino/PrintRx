@@ -1,0 +1,358 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace Printenician
+{
+    internal sealed class ConsoleApp : IDisposable
+    {
+        [DllImport("kernel32.dll")] static extern bool AttachConsole(uint process);
+        [DllImport("kernel32.dll")] static extern bool AllocConsole();
+        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int handle);
+        [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr handle);
+        [DllImport("kernel32.dll")] static extern bool SetStdHandle(int handle, IntPtr value);
+
+        const string Usage = @"Printenician --console [staff|technician]
+Printenician --cli version
+Printenician --cli status [--printer NAME] [--out REPORT.json]
+Printenician --cli test-page --printer NAME [--pdf FILE.pdf] [--out REPORT.json] [--trace TRACE.json]
+Printenician --cli compare --baseline CASE --incident CASE [--before CAPTURE] [--after CAPTURE] [--out DIFF.json]
+Printenician --cli log enabled|disabled|status
+Printenician --cli captures CASE
+CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
+        readonly bool elevated = Program.IsAdministrator();
+        bool technician;
+        string kit;
+        JobTrace latest;
+        static readonly string[] Outcomes = { "Unchecked", "Page printed correctly", "Incorrect output", "No page observed", "File output verified" };
+        string Mode { get { return technician ? "Technician" : elevated ? "Staff preview" : "Staff"; } }
+        string KitPath { get { RequireTechnician(); return kit ?? (kit = Kit.Extract()); } }
+
+        internal static int Start(string[] args)
+        {
+            // Preserve inherited pipes and files when attaching a Windows-subsystem EXE to its terminal.
+            var redirected = new Dictionary<int, IntPtr>();
+            foreach (int id in new[] { -10, -11, -12 })
+            {
+                IntPtr handle = GetStdHandle(id);
+                uint kind = GetFileType(handle);
+                if (kind == 1 || kind == 3) redirected[id] = handle;
+            }
+            if (!AttachConsole(uint.MaxValue) && args[0] == "--console" && redirected.Count != 3) AllocConsole();
+            foreach (var stream in redirected) SetStdHandle(stream.Key, stream.Value);
+            try
+            {
+                using (var app = new ConsoleApp())
+                {
+                    app.technician = app.elevated;
+                    if (args[0] == "--console" && args.Length <= 2)
+                    {
+                        if (args.Length == 2)
+                        {
+                            if (args[1] == "staff") app.technician = false;
+                            else if (args[1] == "technician" && !app.elevated) { app.Elevate(); return 0; }
+                            else if (args[1] != "technician") throw new ArgumentException("Choose staff or technician.");
+                        }
+                        app.Menu();
+                        return 0;
+                    }
+                    if (args[0] != "--cli") throw new ArgumentException(Usage);
+                    return app.Command(args.Skip(1).ToArray());
+                }
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); return 1; }
+        }
+
+        void RequireTechnician()
+        {
+            if (!technician || !elevated) throw new UnauthorizedAccessException("This action requires Technician mode.");
+        }
+
+        void Elevate()
+        {
+            Process.Start(new ProcessStartInfo(typeof(ConsoleApp).Assembly.Location, "--console technician") {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory });
+        }
+
+        public void Dispose() { if (kit != null) Directory.Delete(kit, true); }
+
+        static string Ask(string prompt)
+        {
+            Console.Write(prompt + " > ");
+            var reply = Console.ReadLine();
+            if (reply == null) throw new EndOfStreamException("Console input closed.");
+            return reply.Trim();
+        }
+
+        static bool Yes(string prompt) { return string.Equals(Ask(prompt + " [y/N]"), "y", StringComparison.OrdinalIgnoreCase); }
+
+        static bool Policy(string question)
+        {
+            return Yes(question.StartsWith("policy ", StringComparison.Ordinal)
+                ? "Use process-only " + question.Substring(7) + " for this operation?"
+                : "Trust this verified Princeton University signer for this Windows account, including other scripts it signs? " + question.Substring(10));
+        }
+
+        static Dictionary<string,string> Options(string[] args, params string[] allowed)
+        {
+            var result = new Dictionary<string,string>();
+            for (int i = 1; i < args.Length; i += 2)
+            {
+                string key = args[i];
+                if (!allowed.Contains(key) || result.ContainsKey(key) || i + 1 >= args.Length ||
+                    string.IsNullOrWhiteSpace(args[i+1]) || args[i+1].StartsWith("--", StringComparison.Ordinal))
+                    throw new ArgumentException("Invalid, missing or repeated option: " + key);
+                result.Add(key, args[i+1]);
+            }
+            return result;
+        }
+
+        static string Value(Dictionary<string,string> opts, string key, bool required = false)
+        {
+            string value;
+            if (opts.TryGetValue(key, out value)) return value;
+            if (required) throw new ArgumentException("Provide " + key + ".");
+            return null;
+        }
+
+        static SavedCase OpenCase(string path) { return new SavedCase(Directory.Exists(path) ? Path.Combine(path, "case.json") : path); }
+
+        int Command(string[] args)
+        {
+            if (args.Length == 0 || (args.Length == 1 && args[0] == "help")) { Console.WriteLine(Usage); return 0; }
+            switch (args[0])
+            {
+                case "version":
+                    Options(args); Console.WriteLine(typeof(ConsoleApp).Assembly.GetName().Version.ToString(3)); return 0;
+                case "status":
+                    var status = Options(args, "--printer", "--out");
+                    var report = Read();
+                    var name = Value(status, "--printer");
+                    if (name != null) report.SelectedQueueKey = Select(report, name).Reading.QueueKey;
+                    Show(report);
+                    if (status.ContainsKey("--out")) report.Export(status["--out"]);
+                    return 0;
+                case "test-page":
+                    var test = Options(args, "--printer", "--pdf", "--trace", "--out");
+                    string tracePath = Value(test, "--trace"), reportPath = Value(test, "--out");
+                    if (tracePath != null) RequireTechnician();
+                    string pdf = Value(test, "--pdf");
+                    var paths = new[] { tracePath, reportPath, pdf }.Where(p => p != null).Select(Path.GetFullPath).ToArray();
+                    if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length || paths.Any(File.Exists))
+                        throw new IOException("Choose distinct new output files for this test.");
+                    foreach (var path in paths)
+                        if (!Directory.Exists(Path.GetDirectoryName(path))) throw new DirectoryNotFoundException("Output directory is missing.");
+                    var snapshot = Read();
+                    var printer = Select(snapshot, Value(test, "--printer", true));
+                    Send(snapshot, printer, pdf);
+                    if (reportPath != null) snapshot.Export(reportPath);
+                    if (tracePath != null) latest.Export(tracePath);
+                    return latest.Steps.Any(s => s.State == "Failed" || s.State == "Error" || s.State == "Timed out" || s.State == "Blocked") ? 3 : 0;
+                case "captures":
+                    RequireTechnician();
+                    if (args.Length != 2) throw new ArgumentException("Provide one case path.");
+                    foreach (var capture in OpenCase(args[1]).Captures) Console.WriteLine(capture);
+                    return 0;
+                case "compare":
+                    RequireTechnician();
+                    var options = Options(args, "--baseline", "--incident", "--before", "--after", "--out");
+                    var baseline = OpenCase(Value(options, "--baseline", true));
+                    var incident = OpenCase(Value(options, "--incident", true));
+                    var diff = Compare(baseline, Value(options, "--before"), incident, Value(options, "--after"));
+                    if (options.ContainsKey("--out")) diff.Export(options["--out"]);
+                    return 0;
+                case "log":
+                    if (args.Length != 2) throw new ArgumentException("Choose enabled, disabled or status.");
+                    if (args[1] == "status") Console.WriteLine(StaffReport.ReadSystem(Mode).OperationalLog);
+                    else {
+                        RequireTechnician();
+                        if (args[1] != "enabled" && args[1] != "disabled") throw new ArgumentException("Choose enabled, disabled or status.");
+                        Console.WriteLine(TechnicianTools.SetLog(args[1] == "enabled"));
+                    }
+                    return 0;
+                default: throw new ArgumentException(Usage);
+            }
+        }
+
+        StaffReport Read()
+        {
+            var report = StaffReport.ReadSystem(Mode);
+            report.SetInventory(QueueInventory.Read());
+            report.TestPage = latest;
+            if (latest != null) report.SelectedQueueKey = latest.QueueKey;
+            return report;
+        }
+
+        static void Show(StaffReport report)
+        {
+            Console.WriteLine("Print Spooler: {0}\nPrint Job History: {1}\nPrinter lookup: {2}\nVisible printers: {3}",
+                report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus, report.VisibleQueueCount);
+            foreach (var printer in report.Picker)
+            {
+                var r = printer.Reading;
+                Console.WriteLine("{0} | {1} | Jobs: {2} | Driver: {3} | Port: {4}", printer.Name, r.Status,
+                    r.QueuedJobs.HasValue ? r.QueuedJobs.ToString() : "Unavailable", r.Driver, r.Port);
+            }
+        }
+
+        static StaffPrinter Select(StaffReport report, string name)
+        {
+            var match = report.Picker.FirstOrDefault(p => string.Equals(name, p.Name, StringComparison.OrdinalIgnoreCase));
+            if (match == null) throw new ArgumentException("Choose a visible printer from status.");
+            return match;
+        }
+
+        static bool IsPdf(StaffPrinter printer)
+        { return string.Equals(printer.Reading.Driver, "Microsoft Print To PDF", StringComparison.OrdinalIgnoreCase); }
+
+        void Send(StaffReport report, StaffPrinter printer, string pdf)
+        {
+            if (IsPdf(printer) != !string.IsNullOrWhiteSpace(pdf)) throw new ArgumentException("Supply a PDF path only for Microsoft Print to PDF, which requires one.");
+            report.SelectedQueueKey = printer.Reading.QueueKey;
+            latest = report.TestPage = new JobTrace(printer.Name, Mode);
+            try {
+                JobTrace.RunWorker(printer.Name, pdf == null ? null : Path.GetFullPath(pdf), step => {
+                    latest.Record(step);
+                    if (technician) Console.WriteLine("{0} | {1} | {2}", step.Stage, step.State, step.Evidence);
+                });
+            } catch (Exception ex) { latest.Record(new TraceStep(DateTime.UtcNow.ToString("o"), "Trace worker", "Failed", StaffReport.Failure(ex))); }
+            Console.WriteLine(latest.Finding());
+            if (technician) Guidance();
+        }
+
+        void Guidance() { foreach (var check in latest.NextChecks()) Console.WriteLine("{0}: {1}", check.Key, check.Value); }
+
+        static CaseComparison Compare(SavedCase baseline, string before, SavedCase incident, string after)
+        {
+            var diff = CaseComparison.Compare(baseline, before ?? baseline.Captures.Last(), incident, after ?? incident.Captures.Last());
+            Console.WriteLine(diff.CaptureTimes);
+            foreach (var row in diff.Rows) Console.WriteLine("{0} | {1}: {2} -> {3}", row.Result, row.Field, row.Baseline, row.Incident);
+            return diff;
+        }
+
+        static string Pick(string prompt, string[] choices, bool optional = false)
+        {
+            for (int i = 0; i < choices.Length; ++i) Console.WriteLine("{0}. {1}", i + 1, choices[i]);
+            string answer = Ask(prompt);
+            if (optional && answer == "") return null;
+            int n;
+            if (!int.TryParse(answer, out n) || n < 1 || n > choices.Length) throw new ArgumentException("Choose a listed number.");
+            return choices[n-1];
+        }
+
+        void Menu()
+        {
+            CaseComparison comparison = null;
+            while (true)
+            {
+                Console.WriteLine("\nPrintenician v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
+                Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
+                if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer");
+                if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
+                Console.WriteLine("[M] Switch role  [Enter] Exit");
+                string input = Console.ReadLine();
+                if (string.IsNullOrWhiteSpace(input)) return;
+                try {
+                    switch (input.Trim().ToUpperInvariant())
+                    {
+                        case "S": Show(Read()); break;
+                        case "E":
+                            var report = Read(); Show(report);
+                            string selected = Pick("Affected printer (Enter to skip)", report.Picker.Select(p => p.Name).ToArray(), true);
+                            if (selected != null) report.SelectedQueueKey = PrinterReading.Key(selected);
+                            report.Export(Ask("Save report to JSON path")); break;
+                        case "T":
+                            var snapshot = Read();
+                            var printer = Select(snapshot, Pick("Send one test page to printer number", snapshot.Picker.Select(p => p.Name).ToArray()));
+                            string pdf = IsPdf(printer) ? Ask("New PDF path") : null;
+                            if (pdf != null && File.Exists(pdf)) throw new IOException("Choose a new PDF filename.");
+                            Send(snapshot, printer, pdf);
+                            latest.PhysicalResult = Pick("Observed output (Enter for unchecked)", Outcomes, true) ?? "Unchecked";
+                            if (technician) { Guidance(); string path = Ask("Save trace JSON (Enter to skip)"); if (path != "") latest.Export(path); }
+                            break;
+                        case "P": Process.Start(new ProcessStartInfo("ms-settings:printers") { UseShellExecute = true }); break;
+                        case "M":
+                            if (!elevated) { Elevate(); return; }
+                            technician = !technician; latest = null; comparison = null; break;
+                        case "R":
+                            if (technician) { CaseMenu(true); break; }
+                            if (Yes("Restart interrupts printing on this PC. Continue?"))
+                                Console.WriteLine(elevated ? "Staff restart simulated." : Desktop.RestartAsStaff());
+                            break;
+                        case "C": RequireTechnician(); CaseMenu(false); break;
+                        case "B":
+                            RequireTechnician(); comparison = null;
+                            var baseline = OpenCase(Ask("Baseline ZIP, folder or case.json"));
+                            var before = Pick("Baseline capture (Enter for latest)", baseline.Captures, true);
+                            var incident = OpenCase(Ask("Post-incident ZIP, folder or case.json"));
+                            comparison = Compare(baseline, before, incident, Pick("Post-incident capture (Enter for latest)", incident.Captures, true)); break;
+                        case "X": RequireTechnician(); if (comparison == null) throw new InvalidOperationException("Compare two cases first.");
+                            comparison.Export(Ask("Comparison JSON path")); break;
+                        case "K": RequireTechnician(); comparison = null; break;
+                        case "L":
+                            RequireTechnician(); Console.WriteLine("Print Job History: " + StaffReport.ReadSystem(Mode).OperationalLog);
+                            var state = Pick("Persistent log setting (Enter to leave unchanged)", new[] { "Enabled", "Disabled" }, true);
+                            if (state != null) Console.WriteLine(TechnicianTools.SetLog(state == "Enabled")); break;
+                        case "2": Console.WriteLine(TechnicianTools.Configure(KitPath, false, Ask("Staff SID from whoami /user"), Policy, Yes)); break;
+                        case "3": Console.WriteLine(TechnicianTools.Configure(KitPath, true, null, Policy, Yes)); break;
+                        case "N":
+                            var sample = TechnicianTools.NativeSample(KitPath); Console.WriteLine(sample);
+                            File.WriteAllText(Ask("Save native checks to text path"), sample); break;
+                        case "D": case "V": RequireTechnician(); TechnicianTools.OpenTool(input.Trim().ToUpperInvariant() == "D"); break;
+                        default: Console.WriteLine("Choose a listed action."); break;
+                    }
+                } catch (EndOfStreamException) { return; }
+                catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); }
+            }
+        }
+
+        string PickQueue()
+        {
+            return Pick("Printer number (Enter for whole PC / missing printer)", Read().Picker.Select(p => p.Name).ToArray(), true);
+        }
+
+        void CaseMenu(bool restart)
+        {
+            var current = new PrintCase();
+            string queue = PickQueue();
+            string paper = Pick("Expected paper (Enter for unknown)", Desktop.PaperCodes, true) ?? "Unspecified";
+            string onset = Pick("Fault onset (Enter for unknown)", Desktop.OnsetCodes, true) ?? "Unknown";
+            string action = restart ? "before-restart" : Pick("Case type", new[] { "incident", "healthy" });
+            string page = "Untested";
+            while (true)
+            {
+                if (action != null)
+                {
+                    if (action != "before-restart" || Yes("Save fresh evidence and restart printing on this PC?"))
+                    {
+                        Console.WriteLine(current.Capture(KitPath, action, queue, paper, onset, page, Policy));
+                        Console.WriteLine("Case folder: " + current.DirectoryPath);
+                    }
+                    else if (current.Previous == null) return;
+                }
+                string choice = Ask("[C] Capture again  [R] Restart  [Z] Export ZIP" +
+                    (string.IsNullOrEmpty(queue) ? "  [S] Attach reappearing printer" : "") + "  [Enter] Finish").ToUpperInvariant();
+                action = null;
+                if (choice == "") return;
+                if (choice == "Z")
+                {
+                    string path = Ask("Case ZIP destination");
+                    try { current.Export(path); Console.WriteLine("Case ZIP saved to " + path); }
+                    catch (IOException ex) { Console.Error.WriteLine(ex.Message); }
+                    catch (UnauthorizedAccessException ex) { Console.Error.WriteLine(ex.Message); }
+                    continue;
+                }
+                if (choice == "S" && string.IsNullOrEmpty(queue))
+                {
+                    queue = PickQueue(); if (!string.IsNullOrEmpty(queue)) action = "selected-queue";
+                }
+                if (choice == "R") action = "before-restart";
+                if (choice == "C") action = current.AwaitingPage ? "after-restart" : "observation";
+                page = choice == "C" ? Pick("Observed page (Enter for untested)", Desktop.PageCodes, true) ?? "Untested" : "Untested";
+            }
+        }
+    }
+}

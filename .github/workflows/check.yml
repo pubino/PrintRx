@@ -22,6 +22,8 @@ jobs:
         run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\Printenician.exe -EmbeddedOnly
       - name: Exercise console and policy behavior
         run: .\tests\Check.ps1
+      - name: Exercise the packaged CLI
+        run: .\tests\Console.Tests.ps1
       - name: Render windows and capture a healthy baseline
         run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
       - uses: actions/upload-artifact@v7.0.2

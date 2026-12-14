@@ -53,6 +53,11 @@ foreach ($admin in $false,$true) {
         Check ($settings.IsVisible -and $settings.ActualHeight -ge 32) 'Usable settings action'
         Check ($window.FindName('Healthy').IsVisible -eq $admin) 'Role-specific capture visibility'
         Check ($window.FindName('Comparison').IsVisible -eq $admin) 'Saved comparison is available in technician mode'
+        # Missing-queue incidents and privileged setup used to require leaving the GUI.
+        Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 3) 'Case onset can be selected in technician mode'
+        foreach ($action in 'SetupAccess','RemoveAccess','NativeSample','Devices','Events') {
+            Check ($window.FindName($action).IsEnabled -eq $admin) "Role enforcement for $action"
+        }
         Check ($window.FindName('Repair').IsEnabled) 'Restart action availability'
         $role = if ($admin) { 'technician' } else { 'staff' }
         Save-View $window (Join-Path $root "build\$role.png")
@@ -356,6 +361,7 @@ try {
     }
     $env:PRINTENICIAN_CASE = $id
     $env:PRINTENICIAN_PAPER = 'Letter'
+    $env:PRINTENICIAN_ONSET = 'WakeOrDock'
     $env:PRINTENICIAN_PAGE = 'Untested'
     $env:PRINTENICIAN_QUEUE = ''
     $env:PRINTENICIAN_ACTION = 'healthy'
@@ -405,11 +411,12 @@ try {
         if ($TestApprovedPublisher) {
             $env:PSExecutionPolicyPreference = 'AllSigned'
             $env:PRINTENICIAN_STEP = '2'
-            $env:PRINTENICIAN_ACTION = 'observation'
+            $env:PRINTENICIAN_ACTION = 'selected-queue'
+            $env:PRINTENICIAN_QUEUE = 'Printenician synthetic reappearing queue'
             $env:PRINTENICIAN_PREVIOUS = '001-healthy'
             $questions.Clear()
             $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline))
-            Check ($questions.Count -eq 0 -and (Test-Path (Join-Path $dir '002-observation.txt'))) 'Approved AllSigned follow-up needs no prompts'
+            Check ($questions.Count -eq 0 -and (Test-Path (Join-Path $dir '002-selected-queue.txt'))) 'Approved AllSigned follow-up needs no prompts'
         }
         # Damage only the test extraction and verify the error reaches the desktop before execution.
         [IO.File]::AppendAllText($worker, '# altered')
@@ -421,12 +428,14 @@ try {
     } finally { Remove-Item -LiteralPath $kit -Recurse -Force }
     $case = Get-Content -Raw -LiteralPath (Join-Path $dir 'case.json') | ConvertFrom-Json
     $sample = Get-Content -Raw -LiteralPath (Join-Path $dir '001-healthy.json') | ConvertFrom-Json
+    Check ($case.Onset -eq 'WakeOrDock') 'Capture persists the GUI onset in the case metadata'
     Check ($case.OriginalPolicy -eq 'Restricted') 'Case records the policy before consent'
     Check ($case.Kind -eq 'healthy' -and $sample.Capture -eq 'healthy') 'Known-good case metadata'
     Check ($sample.Snapshot.Service.State -eq 'OK') 'Live Windows service probe'
     Check (Test-Path -LiteralPath (Join-Path $dir '001-healthy.txt')) 'Readable findings'
 } finally {
     [Console]::InputEncoding = $oldInputEncoding
+    Remove-Item Env:PRINTENICIAN_ONSET -ErrorAction SilentlyContinue
     $env:PSExecutionPolicyPreference = $oldPolicy
     if ($store) {
         try { foreach ($cert in $added) { $store.Remove($cert) } } finally { $store.Close() }

@@ -28,7 +28,9 @@ try {
 
     # Verify the entire capture chain before offering publisher approval or running a script.
     $certs = @{}
-    foreach ($file in 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1') {
+    $access = $env:PRINTENICIAN_REQUEST -in 'setup','remove'
+    $files = if ($access) { 'Configure-PrintRepair.ps1' } else { 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1' }
+    foreach ($file in $files) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file
         if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') {
             throw ('Windows could not verify the signed ' + $file + '. Download a fresh copy of Printenician.')
@@ -48,7 +50,13 @@ try {
         try { $store.Add($cert) } finally { $store.Close() }
     }
     # The console kit also writes findings to the information stream. Keep the prompt channel separate.
-    $null = & '.\desktop\Capture.ps1' 6>$null 3>$null 4>$null 5>$null
+    if ($access) {
+        $options = if ($env:PRINTENICIAN_REQUEST -eq 'remove') { @{ Remove = $true } } else { @{ OperatorSid = $env:PRINTENICIAN_SID } }
+        $options.DryRun = $env:PRINTENICIAN_APPLY -cne 'yes'
+        $null = & '.\Configure-PrintRepair.ps1' @options
+    } else {
+        $null = & '.\desktop\Capture.ps1' 6>$null 3>$null 4>$null 5>$null
+    }
     exit 0
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

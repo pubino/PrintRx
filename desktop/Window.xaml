@@ -56,17 +56,26 @@
     <Button x:Name="StaffExport" Content="Save report for IT…" ToolTip="Save printer status and the most recent test page result for IT." HorizontalAlignment="Left"/>
    </StackPanel>
    <StackPanel x:Name="Workbench" Visibility="Collapsed">
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="145"/></Grid.ColumnDefinitions>
+    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="155"/></Grid.ColumnDefinitions>
      <StackPanel Margin="0,0,12,0"><Label Target="{Binding ElementName=Queue}" Padding="0" Content="_Printer"/><ComboBox x:Name="Queue" AutomationProperties.Name="Printer"/></StackPanel>
      <StackPanel Grid.Column="1"><Label Target="{Binding ElementName=Paper}" Padding="0" Content="_Expected paper"/><ComboBox x:Name="Paper" AutomationProperties.Name="Expected paper"/></StackPanel>
+     <StackPanel Grid.Column="2" Margin="8,0,0,0"><Label Target="{Binding ElementName=Onset}" Padding="0" Content="Fault first noticed"/><ComboBox x:Name="Onset" AutomationProperties.Name="Fault first noticed"/></StackPanel>
     </Grid>
     <WrapPanel><Button x:Name="Healthy" Content="Capture healthy baseline" Background="#176468" Foreground="White"/>
      <Button x:Name="Incident" Content="Capture incident"/><Button x:Name="Advanced" Content="Console"/></WrapPanel>
     <StackPanel x:Name="Followup" Visibility="Collapsed">
      <Label Target="{Binding ElementName=Page}" Padding="0" Content="_Physical page result"/><ComboBox x:Name="Page" AutomationProperties.Name="Physical page result"/>
      <WrapPanel><Button x:Name="Again" Content="Capture again" Background="#176468" Foreground="White"/>
-      <Button x:Name="Export" Content="Export case ZIP"/><Button x:Name="NewCase" Content="New case"/></WrapPanel>
+      <Button x:Name="AttachQueue" Content="Attach reappearing printer…"/><Button x:Name="Export" Content="Export case ZIP"/><Button x:Name="NewCase" Content="New case"/></WrapPanel>
     </StackPanel>
+    <Expander Header="Technician tools" Margin="0,4,0,6">
+     <StackPanel>
+      <Label Target="{Binding ElementName=OperatorSid}" Content="Staff SID (from whoami /user in the staff session)"/>
+      <TextBox x:Name="OperatorSid" AutomationProperties.Name="Staff SID"/>
+      <WrapPanel><Button x:Name="SetupAccess" Content="Set up staff restart…"/><Button x:Name="RemoveAccess" Content="Remove staff restart…"/></WrapPanel>
+      <WrapPanel><Button x:Name="NativeSample" Content="Save native checks…"/><Button x:Name="Devices" Content="Device Manager"/><Button x:Name="Events" Content="Event Viewer"/></WrapPanel>
+     </StackPanel>
+    </Expander>
    </StackPanel>
    <Expander x:Name="TracePanel" Header="Test page and job trace" Margin="0,6,0,8" FontSize="16" FontWeight="SemiBold">
     <StackPanel Margin="0,8,0,0" TextElement.FontSize="14" TextElement.FontWeight="Normal">
