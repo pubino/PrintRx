@@ -96,3 +96,5 @@ foreach ($case in @(
 }
 
 Write-Output "$passed checks passed, 0 skipped."
+# The simulated failed repair sets LASTEXITCODE even when its assertion passes.
+exit 0

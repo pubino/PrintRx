@@ -1,0 +1,32 @@
+name: Windows validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check whitespace
+        run: git -c core.whitespace=cr-at-eol diff-tree --check --root HEAD
+      - name: Build desktop application with compiler warnings as errors
+        run: .\scripts\Build.ps1
+      - name: Exercise console and policy behavior
+        run: .\tests\Check.ps1
+      - name: Render windows and capture a healthy baseline
+        run: .\tests\Desktop.Tests.ps1
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Windows-desktop
+          path: |
+            build/Printenician.exe
+            build/staff.png
+            build/technician.png
+          if-no-files-found: error

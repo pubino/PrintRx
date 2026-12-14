@@ -51,6 +51,9 @@ try {
             @('AllSigned','Undefined','Y', $true,$false,'NotSigned', 'AllSigned','blocked'),
             @('AllSigned','AllSigned','Y', $true,$false,'Valid', 'AllSigned','ok'),
             @('RemoteSigned','Undefined','UNBLOCK', $true,$true,'NotSigned','RemoteSigned','unblock'),
+            # Noninteractive workers cannot answer Unrestricted's downloaded-file warning.
+            @('Unrestricted','Undefined','UNBLOCK', $true,$true,'NotSigned','Unrestricted','unblock'),
+            @('Unrestricted','Undefined','N', $true,$true,'NotSigned','Unrestricted','cancel'),
             @('RemoteSigned','Undefined','N', $true,$true,'NotSigned','RemoteSigned','cancel'),
             @('RemoteSigned','RemoteSigned','UNBLOCK', $true,$true,'NotSigned','RemoteSigned','blocked'),
             @('RemoteSigned','Undefined','UNBLOCK', $false,$true,'NotSigned','RemoteSigned','blocked'),

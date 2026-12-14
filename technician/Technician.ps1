@@ -190,6 +190,21 @@ function Save-Capture($Dir, $Number, $Label, $Snapshot, $Before, $Paper, $Page) 
     $lines | ForEach-Object { Write-Host $_ }
 }
 
+function New-PrintCase($CaseRoot, $Queue, $Paper, $Trigger, $Id, $Kind = 'Incident') {
+    $dir = Join-Path $CaseRoot $id
+    $null = [IO.Directory]::CreateDirectory($dir)
+
+    Save-Json (Join-Path $dir 'case.json') ([ordered]@{
+        Schema = 1; Incident = $id; Kind = $Kind; ExpectedPaper = $paper; Onset = $trigger
+        QueueSelected = [bool]$queue; OriginalPolicy = $env:PRINTDR_INITIAL_POLICY
+        OriginalScopes = $env:PRINTDR_INITIAL_SCOPES
+        EffectivePolicy = [string](Get-ExecutionPolicy)
+        PolicyScopes = @(Get-ExecutionPolicy -List | ForEach-Object { @{ Scope = [string]$_.Scope; Policy = [string]$_.ExecutionPolicy } })
+        PowerShell = [string]$PSVersionTable.PSVersion
+    })
+    return $dir
+}
+
 function Invoke-Incident($CaseRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PrintDr\Incidents')) {
     $queue = Select-Queue
     $paper = switch (Read-Host 'Expected paper: 1 Letter, 2 A4, 3 Legal, Enter other/unknown') {
@@ -199,17 +214,8 @@ function Invoke-Incident($CaseRoot = (Join-Path ([Environment]::GetFolderPath('L
         '1' { 'WakeOrDock' } '2' { 'DuringPrinting' } default { 'Unknown' }
     }
     $id = [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
-    $dir = Join-Path $CaseRoot $id
-    $null = [IO.Directory]::CreateDirectory($dir)
+    $dir = New-PrintCase $CaseRoot $queue $paper $trigger $id
     Write-Host "Case folder: $dir"
-    Save-Json (Join-Path $dir 'case.json') ([ordered]@{
-        Schema = 1; Incident = $id; ExpectedPaper = $paper; Onset = $trigger
-        QueueSelected = [bool]$queue; OriginalPolicy = $env:PRINTDR_INITIAL_POLICY
-        OriginalScopes = $env:PRINTDR_INITIAL_SCOPES
-        EffectivePolicy = [string](Get-ExecutionPolicy)
-        PolicyScopes = @(Get-ExecutionPolicy -List | ForEach-Object { @{ Scope = [string]$_.Scope; Policy = [string]$_.ExecutionPolicy } })
-        PowerShell = [string]$PSVersionTable.PSVersion
-    })
     $number = 1
     $latest = Read-Snapshot $queue
     Save-Capture $dir $number 'baseline' $latest $null $paper
