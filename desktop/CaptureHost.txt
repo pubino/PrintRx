@@ -2,9 +2,12 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+# The .NET process launcher may write a UTF-8 preamble before the first answer.
+# Console.ReadLine decodes it as OEM text. A BOM-aware reader consumes it once.
+$answers = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8, $true)
 function Confirm-Desktop($question) {
     [Console]::WriteLine($question)
-    if ([Console]::ReadLine() -cne 'yes') { exit 2 }
+    if ($answers.ReadLine() -cne 'yes') { exit 2 }
 }
 try {
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
