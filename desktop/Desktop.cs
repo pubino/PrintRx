@@ -15,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyVersion("0.2.2.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -87,17 +87,20 @@ namespace Printenician
             Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
             Button("Role").Click += delegate { RunSafely(SwitchMode); };
-            Button("Refresh").Click += async delegate {
-                if (technician) RefreshDiagnostics(); else await RefreshStaff();
-            };
+            Button("Refresh").Click += delegate { RefreshDiagnostics(); };
             Button("ChangePrintLog").Click += async delegate { await ChangePrintLog(); };
             Combo("StaffPrinter").SelectionChanged += delegate { ShowPrinterReading(); };
-            Button("StaffExport").Click += async delegate {
-                if (technician || busy) return;
-                if (report.QueueInventoryStatus == "Not checked") await RefreshStaff();
-                RunSafely(ExportStaff);
+            Button("StaffExport").Click += delegate { RunSafely(ExportStaff); };
+            RoutedEventHandler send = async delegate {
+                try { await SendTestPage(); } catch (Exception ex) { Status(ex.GetBaseException().Message); }
             };
-            Button("SendTest").Click += async delegate { try { await SendTestPage(); } catch (Exception ex) { Status(ex.GetBaseException().Message); } };
+            Button("SendTest").Click += send;
+            Button("StaffSendTest").Click += send;
+            Combo("StaffOutcome").ItemsSource = new[] { "Not checked yet", "Yes, it printed correctly", "It printed incorrectly", "No page came out", "The saved file looks correct" };
+            Combo("StaffOutcome").SelectionChanged += delegate {
+                int index = Combo("StaffOutcome").SelectedIndex;
+                if (!technician && trace != null && index >= 0) trace.PhysicalResult = (string)Combo("TestOutcome").Items[index];
+            };
             Button("SaveTrace").Click += delegate { RunSafely(SaveTrace); };
             Combo("TestOutcome").ItemsSource = new[] { "Unchecked", "Page printed correctly", "Incorrect output", "No page observed", "File output verified" };
             Combo("TestOutcome").SelectionChanged += delegate {
@@ -142,6 +145,7 @@ namespace Printenician
             };
             Window.Closed += delegate
             {
+                report = null;
                 if (kit != null) { try { Directory.Delete(kit, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             };
             UpdateControls();
@@ -181,6 +185,10 @@ namespace Printenician
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
+            var tracePanel = Find<Expander>("TracePanel");
+            tracePanel.Visibility = technician ? Visibility.Visible : Visibility.Collapsed;
+            tracePanel.IsEnabled = technician;
             trace = null;
             Find<DataGrid>("TraceSteps").ItemsSource = null;
             Find<StackPanel>("TraceResults").Visibility = Visibility.Collapsed;
@@ -200,7 +208,7 @@ namespace Printenician
             workbench.Visibility = comparePanel.Visibility = show;
             var hint = Find<TextBlock>("StaffHint");
             hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
-            if (elevated) hint.Text = "Preview reads status using your elevated account. Restart printing is simulated.";
+            if (elevated) hint.Text = "Preview uses your elevated account. Test pages print normally. Restart printing is simulated.";
             Find<TextBlock>("Status").Visibility = Visibility.Collapsed;
             Find<TextBox>("Findings").Visibility = technician && previous != null ? Visibility.Visible : Visibility.Collapsed;
             if (technician)
@@ -208,7 +216,8 @@ namespace Printenician
                 if (comparison == null) comparison = new ComparisonPanel(Window);
                 if (Combo("Queue").Items.Count == 0) RefreshQueues();
             }
-            RefreshDiagnostics();
+            var selected = !technician && Combo("Queue").SelectedIndex > 0 ? Combo("Queue").SelectedItem as string : null;
+            RefreshDiagnostics(PrinterReading.Key(selected));
         }
 
         void RefreshQueues()
@@ -223,11 +232,27 @@ namespace Printenician
             Combo("Queue").SelectedIndex = names.Count == 2 ? 1 : 0;
         }
 
-        void RefreshDiagnostics()
+        void RefreshDiagnostics(string preferredKey = null)
         {
-            report = StaffReport.ReadSystem(technician ? "Technician" : elevated ? "Staff preview (elevated account)" : "Staff");
-            ShowDiagnostics();
+            var snapshot = StaffReport.ReadSystem(technician ? "Technician" : elevated ? "Staff preview (elevated account)" : "Staff");
+            var previous = Combo("StaffPrinter").SelectedItem as StaffPrinter;
+            string selection = preferredKey ?? (previous == null ? null : previous.Reading.QueueKey);
+            snapshot.TestPage = technician ? null : trace;
+            report = snapshot;
+            ShowDiagnostics(selection);
             UpdateControls();
+            if (technician) return;
+
+            // A mode switch or a newer refresh can finish before this bounded provider call.
+            Task.Run(delegate {
+                var inventory = QueueInventory.Read();
+                Window.Dispatcher.BeginInvoke(new Action(delegate {
+                    if (report != snapshot) return;
+                    snapshot.SetInventory(inventory);
+                    ShowDiagnostics(selection);
+                    UpdateControls();
+                }));
+            });
         }
 
         async Task ChangePrintLog()
@@ -251,7 +276,7 @@ namespace Printenician
 
         bool HasLogState { get { return report.OperationalLog == "Enabled" || report.OperationalLog == "Disabled"; } }
 
-        void ShowDiagnostics()
+        void ShowDiagnostics(string selectedKey)
         {
             Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
             Find<TextBlock>("PrintLog").Text = "Print Job History: " + report.OperationalLog;
@@ -259,14 +284,19 @@ namespace Printenician
                 ? (report.OperationalLog == "Enabled" ? "Disable print log" : "Enable print log") : "Change print log";
             if (technician) return;
             var picker = Combo("StaffPrinter");
-            var previousPrinter = picker.SelectedItem as StaffPrinter;
             picker.ItemsSource = report.Picker;
-            picker.SelectedItem = previousPrinter == null ? null : report.Picker.Find(p => p.Reading.QueueKey == previousPrinter.Reading.QueueKey);
+            picker.SelectedItem = report.Picker.Find(p => p.Reading.QueueKey == selectedKey);
             if (picker.SelectedIndex < 0 && picker.Items.Count == 1) picker.SelectedIndex = 0;
             picker.Visibility = picker.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            Find<Label>("StaffPrinterLabel").Visibility = picker.Visibility;
-            Find<TextBlock>("StaffInventory").Text = report.QueueInventoryStatus == "OK" ? "Visible printers: " + report.VisibleQueueCount :
-                report.QueueInventoryStatus == "Not checked" ? "Refresh status to check your printers." : "Printer inventory: " + report.QueueInventoryStatus;
+            var label = Find<Label>("StaffPrinterLabel");
+            label.Visibility = picker.Visibility;
+            label.Content = picker.Items.Count > 1 ? "Choose the affected printer" : "Affected printer";
+            string inventoryText;
+            if (report.QueueInventoryStatus == "Not checked") inventoryText = "Finding your printers…";
+            else if (report.QueueInventoryStatus != "OK") inventoryText = "Printer lookup: " + report.QueueInventoryStatus + ". Use Refresh status to try again.";
+            else if (picker.Items.Count == 0) inventoryText = "No printers found. Use Open printers to check the installation, then Refresh status.";
+            else inventoryText = "Visible printers: " + report.VisibleQueueCount;
+            Find<TextBlock>("StaffInventory").Text = inventoryText;
             ShowPrinterReading();
         }
 
@@ -282,17 +312,6 @@ namespace Printenician
             text.Text = "Windows queue status: " + (r.Status ?? "Unavailable") +
                 "\nQueued jobs: " + (r.QueuedJobs.HasValue ? r.QueuedJobs.Value.ToString() : "Unavailable") +
                 "\nDriver: " + (r.Driver ?? "Unavailable") + "\nPort: " + (r.Port ?? "Unavailable");
-        }
-
-        async Task RefreshStaff()
-        {
-            await RunBusy("Reading printer status…", async delegate {
-                var fresh = StaffReport.ReadSystem(elevated ? "Staff preview (elevated account)" : "Staff");
-                fresh.SetInventory(await Task.Run((Func<QueueInventory>)QueueInventory.Read));
-                report = fresh;
-                ShowDiagnostics();
-                return "Status checked at " + DateTime.Parse(report.CapturedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime().ToString("T") + ".";
-            }, false);
         }
 
         void ExportStaff()
@@ -312,7 +331,9 @@ namespace Printenician
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
             Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
-            Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy;
+            bool inventoryReady = report != null && report.QueueInventoryStatus != "Not checked";
+            Button("Refresh").IsEnabled = !busy && (technician || inventoryReady);
+            Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy && inventoryReady;
             Combo("Queue").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
             Combo("Page").IsEnabled = !busy;
             Button("Healthy").Visibility = Button("Incident").Visibility = hasCapture ? Visibility.Collapsed : Visibility.Visible;
@@ -332,8 +353,10 @@ namespace Printenician
             string printer = TestDestination();
             Find<TextBlock>("TraceTarget").Text = printer != null ? "Send one test page to " + printer + "." :
                 technician ? "Select a printer above to send a test page." : "Refresh status and select the affected printer above.";
-            Button("SendTest").IsEnabled = !busy && printer != null;
-            Button("SaveTrace").IsEnabled = Combo("TestOutcome").IsEnabled = !busy && trace != null;
+            Button("SendTest").IsEnabled = technician && !busy && printer != null;
+            Button("StaffSendTest").IsEnabled = !technician && !busy && printer != null;
+            Combo("StaffOutcome").IsEnabled = !technician && !busy && trace != null;
+            Button("SaveTrace").IsEnabled = Combo("TestOutcome").IsEnabled = technician && !busy && trace != null;
         }
 
         async Task SendTestPage()
@@ -359,26 +382,40 @@ namespace Printenician
         async Task TracePage(string printer, string output)
         {
             trace = new JobTrace(printer, technician ? "Technician" : elevated ? "Staff preview" : "Staff");
-            Combo("TestOutcome").SelectedIndex = 0;
             var grid = Find<DataGrid>("TraceSteps");
-            grid.ItemsSource = trace.Steps;
-            ShowTraceGuidance();
             var pipeline = Find<ItemsControl>("TracePipeline");
-            pipeline.ItemsSource = trace.Pipeline();
-            Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
             var finding = Find<TextBlock>("TraceFinding");
-            finding.Text = "Watching the test job…";
-            Find<StackPanel>("TraceResults").Visibility = Visibility.Visible;
-            await RunBusy("Tracking the test page…", async delegate {
+            if (technician)
+            {
+                Combo("TestOutcome").SelectedIndex = 0;
+                grid.ItemsSource = trace.Steps;
+                ShowTraceGuidance();
+                pipeline.ItemsSource = trace.Pipeline();
+                Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
+                finding.Text = "Watching the test job…";
+                Find<StackPanel>("TraceResults").Visibility = Visibility.Visible;
+            }
+            else
+            {
+                report.TestPage = trace;
+                Combo("StaffOutcome").SelectedIndex = 0;
+                Find<Label>("StaffOutcomeLabel").Content = "Did the test page print correctly on " + printer + "?";
+                Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
+            }
+            await RunBusy(technician ? "Tracking the test page…" : "Sending and checking the test page…", async delegate {
                 try
                 {
                     await Task.Run(() => JobTrace.RunWorker(printer, output, step => Window.Dispatcher.Invoke(new Action(delegate {
                         trace.Record(step);
-                        pipeline.ItemsSource = trace.Pipeline();
-                        grid.ScrollIntoView(step);
+                        if (technician) { pipeline.ItemsSource = trace.Pipeline(); grid.ScrollIntoView(step); }
                     }))));
                 }
-                catch (Exception ex) { trace.Steps.Add(new TraceStep(DateTime.UtcNow.ToString("o"), "Trace worker", "Failed", StaffReport.Failure(ex))); }
+                catch (Exception ex) { trace.Record(new TraceStep(DateTime.UtcNow.ToString("o"), "Trace worker", "Failed", StaffReport.Failure(ex))); }
+                if (!technician)
+                {
+                    Find<StackPanel>("StaffTestResult").Visibility = Visibility.Visible;
+                    return "Choose the test page result. Use Save report for IT if you need help.";
+                }
                 finding.Text = trace.Finding();
                 ShowTraceGuidance();
                 return "Test observation finished. Record the output you saw.";
