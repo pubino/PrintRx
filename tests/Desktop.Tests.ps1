@@ -1,4 +1,5 @@
 #requires -version 5.1
+param([switch] $TestApprovedPublisher)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Add-Type -AssemblyName PresentationFramework
@@ -55,6 +56,21 @@ foreach ($file in 'desktop/Capture.cmd','desktop/Capture.ps1','staff/Launch.cmd'
 $id = [guid]::NewGuid().ToString('N')
 $dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "PrintDr\Incidents\$id"
 try {
+    # Model an endpoint with the publisher approved, including noninteractive
+    # child processes. Trust only validated leaf certificates for this test.
+    $added = @()
+    if ($TestApprovedPublisher) {
+        $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
+        $store.Open('ReadWrite')
+        foreach ($relative in 'Configure-PrintRepair.ps1','desktop/Capture.ps1','staff/PrinterHelp.ps1','technician/Probe.ps1','technician/Technician.ps1') {
+            $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $root $relative)
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') { throw "Invalid test publisher for $relative" }
+            if (!$store.Certificates.Contains($sig.SignerCertificate)) {
+                $store.Add($sig.SignerCertificate)
+                $added += $sig.SignerCertificate
+            }
+        }
+    }
     $env:PRINTENICIAN_CASE = $id
     $env:PRINTENICIAN_PAPER = 'Letter'
     $env:PRINTENICIAN_PAGE = 'Untested'
@@ -73,6 +89,7 @@ try {
         $worker = Join-Path $kit 'desktop\Capture.ps1'
         Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
         $start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'cmd.exe'), '/d /c "desktop\Capture.cmd"')
+        if ($TestApprovedPublisher) { $start.EnvironmentVariables['PSExecutionPolicyPreference'] = 'AllSigned' }
         $start.WorkingDirectory = $kit
         $start.UseShellExecute = $false
         $start.RedirectStandardInput = $true
@@ -82,8 +99,7 @@ try {
         $output = $child.StandardOutput.ReadToEndAsync()
         $errors = $child.StandardError.ReadToEndAsync()
         try {
-            if ((Get-ExecutionPolicy) -eq 'Restricted') { $child.StandardInput.WriteLine('Y') }
-            foreach ($index in 1..6) { $child.StandardInput.WriteLine('UNBLOCK') }
+            if (!$TestApprovedPublisher -and (Get-ExecutionPolicy) -eq 'Restricted') { $child.StandardInput.WriteLine('Y') }
             $child.StandardInput.Close()
             if (!$child.WaitForExit(180000)) { $child.Kill(); throw 'Packaged capture timed out' }
             if ($child.ExitCode) { throw ("Packaged capture exited {0}. {1} {2}" -f $child.ExitCode, $output.Result, $errors.Result) }
@@ -95,6 +111,9 @@ try {
     Check ($sample.Snapshot.Service.State -eq 'OK') 'Live Windows service probe'
     Check (Test-Path -LiteralPath (Join-Path $dir '001-healthy.txt')) 'Readable findings'
 } finally {
+    if ($store) {
+        try { foreach ($cert in $added) { $store.Remove($cert) } } finally { $store.Close() }
+    }
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 }
 if (!$passed) { throw 'No desktop checks ran' }

@@ -18,10 +18,12 @@ jobs:
         run: git -c core.whitespace=cr-at-eol diff-tree --check --root HEAD
       - name: Build desktop application with compiler warnings as errors
         run: .\scripts\Build.ps1
+      - name: Verify signed runtime scripts in the build
+        run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\Printenician.exe -EmbeddedOnly
       - name: Exercise console and policy behavior
         run: .\tests\Check.ps1
       - name: Render windows and capture a healthy baseline
-        run: .\tests\Desktop.Tests.ps1
+        run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: Windows-desktop

@@ -1,3 +1,10 @@
 * text=auto
 *.cmd text eol=crlf
 *.ps1 text eol=lf
+
+# Authenticode covers the exact PowerShell file bytes, including line endings.
+Configure-PrintRepair.ps1 -text !eol whitespace=cr-at-eol
+staff/PrinterHelp.ps1 -text !eol whitespace=cr-at-eol
+technician/Probe.ps1 -text !eol whitespace=cr-at-eol
+technician/Technician.ps1 -text !eol whitespace=cr-at-eol
+desktop/Capture.ps1 -text !eol whitespace=cr-at-eol

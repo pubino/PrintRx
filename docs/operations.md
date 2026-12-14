@@ -3,7 +3,7 @@
 ## Enable the staff restart button
 
 1. On the target PC, run `whoami /user` in the **staff member’s normal session**. Copy the SID.
-2. IT can compare `Get-FileHash .\Printenician.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Put the verified executable in an administrator-controlled location, run it as administrator, and open **Technician console**.
+2. IT can compare `Get-FileHash .\Printenician.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open **Technician console**.
 3. Choose **2 — Set up staff restart**, enter the staff SID, review the preview, and confirm. Enter closes the console and returns to the GUI.
 4. Open the app normally as the staff member. On an idle PC, choose **Restart printing** and verify a one-page print on the expected paper. Repeat during an actual stall before expanding the pilot.
 
@@ -16,10 +16,11 @@ Staff GUI actions use Windows directly. For technician operations, check the sep
 | Prompt or restriction | Action |
 | --- | --- |
 | Local Restricted policy | Review the offered process-only policy change. It ends when that console closes. |
-| Downloaded unsigned script under unmanaged RemoteSigned or Unrestricted | Review the named file and source before typing **UNBLOCK**. The mark is removed from that extracted file. The GUI extracts a fresh kit for each technician session. |
-| Managed Restricted, required publisher signature, or application control | Ask endpoint IT to approve or sign the distribution under departmental policy. For an approved source kit, launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
+| PowerShell asks whether to trust the publisher | Confirm the signature is valid and names **Princeton University**. For signed-script enforcement, have endpoint IT approve the signing publisher for the technician account so background probes can run noninteractively. |
+| Invalid or missing signature on a release file | Download a fresh copy and check the publisher and checksum. |
+| Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
-To use the console independently, extract the [tagged source ZIP](https://github.com/pubino/printenician/archive/refs/tags/v0.1.0.zip) to a local IT-controlled folder. Run **Printer Technician.cmd** as administrator. For the non-elevated console, keep the **staff** folder together and open **Printer Help.cmd**. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
+To use the console independently, extract the [tagged source ZIP](https://github.com/pubino/printenician/archive/refs/tags/v0.1.1.zip) to a local IT-controlled folder. Run **Printer Technician.cmd** as administrator. For the non-elevated console, keep the **staff** folder together and open **Printer Help.cmd**. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 ## Remove or deploy
 
