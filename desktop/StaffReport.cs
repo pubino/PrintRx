@@ -117,6 +117,7 @@ namespace Printenician
         [DataMember] internal string CapturedUtc, Version, Mode, PrintSpooler, OperationalLog, QueueInventoryStatus, SelectedQueueKey;
         [DataMember] internal int? VisibleQueueCount;
         [DataMember] internal PrinterReading[] Queues;
+        [DataMember(EmitDefaultValue = false)] internal JobTrace TestPage;
         internal List<StaffPrinter> Picker = new List<StaffPrinter>();
 
         internal static string Failure(Exception ex)

@@ -27,6 +27,14 @@ $info = $workerType.GetMethod('StartInfo', $flags).Invoke($null, @($root.PSObjec
 Check ($info.CreateNoWindow -and !$info.UseShellExecute -and $info.RedirectStandardInput -and $info.RedirectStandardOutput -and $info.RedirectStandardError) 'Worker owns its input and cannot open a console'
 Check ($info.FileName -like '*\powershell.exe' -and $info.Arguments -match '-NonInteractive') 'Worker launches Windows PowerShell directly'
 
+function Wait-Panel($predicate) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!(& $predicate)) {
+        $window.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 30
+        if ($timer.Elapsed.TotalSeconds -gt 30) { throw 'Desktop operation timed out' }
+    }
+}
 # Construct actual windows and inspect automation peers so a broken resource,
 # inaccessible action, or staff-visible technician control fails the release build.
 foreach ($admin in $false,$true) {
@@ -34,6 +42,7 @@ foreach ($admin in $false,$true) {
     $window = $ui.Window
     $window.Show()
     try {
+        if (!$admin) { Wait-Panel { $window.FindName('StaffExport').IsEnabled } }
         $window.UpdateLayout()
         # QA can identify the running build even when several versions are installed.
         $version = $window.FindName('AppVersion')
@@ -60,6 +69,11 @@ foreach ($admin in $false,$true) {
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Wait-Panel { $window.FindName('StaffExport').IsEnabled }
+            $staffPicker = $window.FindName('StaffPrinter')
+            Check ($window.FindName('StaffSendTest').IsVisible -and !$window.FindName('TracePanel').IsVisible) 'Preview places the test action in Staff diagnostics'
+            Check ($window.FindName('StaffSendTest').IsEnabled -eq ($staffPicker.SelectedIndex -ge 0)) 'Preview enables sending when a printer is selected'
+            Check ($window.FindName('StaffInventory').Text -match '^(Visible printers:|No printers found)') 'Preview finishes automatic discovery without a manual refresh'
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
             Check (!$window.FindName('ChangePrintLog').IsVisible -and !$window.FindName('ChangePrintLog').IsEnabled) 'Elevated staff preview cannot configure print history'
@@ -122,14 +136,6 @@ try {
     }
 } finally { Remove-Item -LiteralPath $exportPath }
 # Drive the rendered panel through the same selectors and button used on an endpoint.
-function Wait-Panel($predicate) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    while (!(& $predicate)) {
-        $window.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-        Start-Sleep -Milliseconds 30
-        if ($timer.Elapsed.TotalSeconds -gt 30) { throw 'Desktop operation timed out' }
-    }
-}
 $caseRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PrintDr\Incidents'
 $ids = @([guid]::NewGuid().ToString('N'), [guid]::NewGuid().ToString('N'))
 $panelUi = [Printenician.Desktop]::new($true)
@@ -173,6 +179,38 @@ try {
             if ($restore.IsEnabled -ne $original) { $restore.IsEnabled = $original; $restore.SaveChanges() }
         } finally { $restore.Dispose() }
     }
+    # Reproduce the first-run Staff experience using the non-elevated constructor.
+    # Synthetic inventories make zero, one, and multiple destinations deterministic.
+    $staffUi = $ctor.Invoke(@($false,$false,[Action[Diagnostics.ProcessStartInfo]]{ throw 'Unexpected elevation' }))
+    $staffWindow = $staffUi.Window
+    $staffWindow.Show()
+    try {
+        Wait-Panel { $staffWindow.FindName('StaffExport').IsEnabled }
+        $snapshot = $staffUi.GetType().GetField('report',$instanceFlags).GetValue($staffUi)
+        foreach ($count in 0,1,2) {
+            $printers = @(for ($i=0; $i -lt $count; $i++) { @{Name="Fixture $i";Reading=@{QueueKey="key-$i";Status='Ready'}} })
+            $json = @{State='OK';Printers=$printers} | ConvertTo-Json -Depth 6
+            $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))
+            try { $data=$serializer.ReadObject($stream) } finally { $stream.Dispose() }
+            $snapshot.GetType().GetMethod('SetInventory',$instanceFlags).Invoke($snapshot,@($data))
+            $staffUi.GetType().GetMethod('ShowDiagnostics',$instanceFlags).Invoke($staffUi,(,[string]::Empty))
+            $send=$staffWindow.FindName('StaffSendTest')
+            Check ($send.IsVisible -and $send.IsEnabled -eq ($count -eq 1) -and !$staffWindow.FindName('TracePanel').IsVisible) "Staff test availability with $count printers"
+        }
+        $staffWindow.FindName('StaffPrinter').SelectedIndex=1
+        Check $send.IsEnabled 'Choosing one of multiple printers enables the Staff test'
+        $task=$staffUi.GetType().GetMethod('TracePage',$instanceFlags).Invoke($staffUi,@('missing-staff-qa-printer',$null))
+        Wait-Panel { $task.IsCompleted }
+        $null=$task.GetAwaiter().GetResult()
+        $staffWindow.FindName('StaffOutcome').SelectedIndex=3
+        Check ($staffWindow.FindName('StaffTestResult').IsVisible -and !$staffWindow.FindName('TraceSteps').IsVisible) 'Staff records the page result without the technician timeline'
+        $file=[IO.Path]::GetTempFileName()
+        try {
+            $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file))
+            $saved=[IO.File]::ReadAllText($file) | ConvertFrom-Json
+            Check ($saved.TestPage.PhysicalResult -eq 'No page observed' -and $saved.TestPage.Steps.Count -gt 0) 'Staff report includes test evidence and physical outcome'
+        } finally { Remove-Item -LiteralPath $file }
+    } finally { $staffWindow.Close() }
     # A history event for another printer, another job, or another failed document
     # must never turn this trace into a reported success or failure.
     $matchesEvent = $assembly.GetType('Printenician.TestPage').GetMethod('Matches',$flags)

@@ -2,13 +2,13 @@
 
 ## Staff status report
 
-Open Printenician under the affected account. Use **Refresh status** during the fault, select the printer, then **Save report for IT…**. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
+Open Printenician under the affected account. Printers load automatically. Select the affected printer, or use **Refresh status** to check again. Choose **Send test page** to print one page and record the result. **Save report for IT…** includes the latest test evidence and your answer under `TestPage` when a test has run. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
 
 **Disabled** on the Operational log means Windows was not recording that channel at capture time. **Running** means the spooler service was active. Check the printer itself for the page. **Access denied**, **Unavailable**, **Timed out** and null job counts indicate a missing observation. A reported count of zero is a successful measurement. Staff preview uses the elevated account for reads. Run normally as the affected staff member to see their actual queues and permissions.
 
 ## Trace a test page
 
-Select the affected printer and expand **Test page and job trace**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
+In Technician mode, select the affected printer and expand **Test page and job trace**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
 
 After the trace finishes, read **What to check** above the timeline. It shows a next step for each affected stage. If Windows reported port handoff but no page arrived, select **No page observed** under **Observed output** for a destination check.
 

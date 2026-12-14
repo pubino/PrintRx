@@ -47,8 +47,13 @@
     <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
     <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
     <ComboBox x:Name="StaffPrinter" AutomationProperties.Name="Printer to report" Visibility="Collapsed"/>
+    <Button x:Name="StaffSendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
+    <StackPanel x:Name="StaffTestResult" Visibility="Collapsed">
+     <Label x:Name="StaffOutcomeLabel" Target="{Binding ElementName=StaffOutcome}" Padding="0"/>
+     <ComboBox x:Name="StaffOutcome" AutomationProperties.Name="Test page result"/>
+    </StackPanel>
     <TextBlock x:Name="StaffReading" Margin="0,0,0,8"/>
-    <Button x:Name="StaffExport" Content="Save report for IT…" ToolTip="Save the status of all visible printers and identify the selected printer for IT." HorizontalAlignment="Left"/>
+    <Button x:Name="StaffExport" Content="Save report for IT…" ToolTip="Save printer status and the most recent test page result for IT." HorizontalAlignment="Left"/>
    </StackPanel>
    <StackPanel x:Name="Workbench" Visibility="Collapsed">
     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="145"/></Grid.ColumnDefinitions>
