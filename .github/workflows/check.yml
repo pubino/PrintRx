@@ -31,4 +31,5 @@ jobs:
             build/Printenician.exe
             build/staff.png
             build/technician.png
+            build/comparison.png
           if-no-files-found: error

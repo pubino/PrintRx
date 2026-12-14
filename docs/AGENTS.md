@@ -2,7 +2,7 @@
 
 Printenician provides staff printer recovery and local technician diagnostics for Windows.
 
-- `desktop/` contains the WPF interface, native entry point and capture bridge.
+- `desktop/` contains the WPF interface, native entry point, capture bridge, and read-only comparison of saved case files.
 - `technician/` owns probes, incident files, comparisons and native fallback checks.
 - `staff/` owns console launch and policy preflight. `Configure-PrintRepair.ps1` grants access to the fixed restart task.
 - `scripts/` builds the portable executable. `tests/` validates console, policy and desktop behavior.

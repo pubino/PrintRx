@@ -48,6 +48,37 @@
    <ProgressBar x:Name="Progress" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6"/>
    <TextBlock x:Name="Status" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,12" FontWeight="SemiBold"/>
    <TextBox x:Name="Findings" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Padding="12" MinHeight="88" MaxHeight="220" VerticalScrollBarVisibility="Auto" BorderBrush="#CEDADB" AutomationProperties.Name="Capture findings"/>
+   <Expander x:Name="Comparison" Header="Compare saved cases" Visibility="Collapsed" Margin="0,12,0,2"
+     FontSize="16" FontWeight="SemiBold">
+    <StackPanel x:Name="CompareBody" Margin="0,12,0,0" FontSize="14">
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,8,0"><Label Target="{Binding ElementName=BaselineCase}" Content="_Baseline case" Padding="0"/>
+       <ComboBox x:Name="BaselineCase" AutomationProperties.Name="Baseline case" FontWeight="Normal"/>
+       <Button x:Name="OpenBaseline" Content="Browse for baseline…" HorizontalAlignment="Left"/>
+       <Label Target="{Binding ElementName=BaselineCapture}" Content="Baseline capture" Padding="0"/>
+       <ComboBox x:Name="BaselineCapture" AutomationProperties.Name="Baseline capture" FontWeight="Normal"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Margin="8,0,0,0"><Label Target="{Binding ElementName=IncidentCase}" Content="_Post-incident case" Padding="0"/>
+       <ComboBox x:Name="IncidentCase" AutomationProperties.Name="Post-incident case" FontWeight="Normal"/>
+       <Button x:Name="OpenIncident" Content="Browse for incident…" HorizontalAlignment="Left"/>
+       <Label Target="{Binding ElementName=IncidentCapture}" Content="Post-incident capture" Padding="0"/>
+       <ComboBox x:Name="IncidentCapture" AutomationProperties.Name="Post-incident capture" FontWeight="Normal"/>
+      </StackPanel>
+     </Grid>
+     <Button x:Name="Compare" Content="Compare captures" Background="#176468" Foreground="White" HorizontalAlignment="Left" IsEnabled="False"/>
+     <TextBlock x:Name="CompareStatus" AutomationProperties.LiveSetting="Polite" Margin="0,2,0,8"/>
+     <DataGrid x:Name="CompareRows" Visibility="Collapsed" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+       CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="250" FontWeight="Normal"
+       AlternatingRowBackground="#F3F7F7" AutomationProperties.Name="Case comparison results">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="Field" Binding="{Binding Field}" Width="1.1*"/>
+       <DataGridTextColumn Header="Baseline" Binding="{Binding Baseline}" Width="*"/>
+       <DataGridTextColumn Header="Post-incident" Binding="{Binding Incident}" Width="*"/>
+       <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="Auto"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </StackPanel>
+   </Expander>
   </StackPanel></ScrollViewer>
  </DockPanel>
 </Window>

@@ -4,6 +4,7 @@ $root = Split-Path $PSScriptRoot
 . (Join-Path $root 'staff/PrinterHelp.ps1')
 
 $passed = & (Join-Path $PSScriptRoot 'Technician.Tests.ps1')
+$passed += & (Join-Path $PSScriptRoot 'Comparison.Tests.ps1')
 function Assert-Equal($Actual, $Expected, $Label) {
     if ($Actual -ne $Expected) { throw "$Label expected '$Expected', got '$Actual'." }
     $script:passed++

@@ -2,6 +2,10 @@
 
 Start with the numbered `.txt` findings. Open the matching `.json` for probe results, UTC timestamps, and event record numbers. Use **Capture again** after changing one thing so the comparison has a clear interpretation.
 
+In Technician mode, expand **Compare saved cases**. Select a known-good baseline and a separate post-incident case from this account, or browse for a case’s **case.json** or exported ZIP. Each selector defaults to its highest-numbered capture. Choose the incident capture from the time of the fault to investigate a stall, or **after-restart** to inspect recovery. Then select **Compare captures**.
+
+Read the baseline and post-incident columns from left to right. Changed fields appear first. **Incomplete** means one or both captures lack a measurement, including a timed-out probe or an untested physical page. Check the queue keys when comparing replacements or renamed printers. Use the original case files for event records and USB device details.
+
 | Observation | Next test |
 | --- | --- |
 | Spooler stopped or print process crashed | Look up the System or Application event record on that PC. Compare the faulting module and driver version with a working workstation. |

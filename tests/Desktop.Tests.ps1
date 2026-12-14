@@ -40,6 +40,7 @@ foreach ($admin in $false,$true) {
         Check ($peer.GetName() -eq 'Open printers') 'Settings accessible name'
         Check ($settings.IsVisible -and $settings.ActualHeight -ge 32) 'Usable settings action'
         Check ($window.FindName('Healthy').IsVisible -eq $admin) 'Role-specific capture visibility'
+        Check ($window.FindName('Comparison').IsVisible -eq $admin) 'Saved comparison is available in technician mode'
         Check ($window.FindName('Repair').IsEnabled) 'Restart action availability'
         $role = if ($admin) { 'technician' } else { 'staff' }
         Save-View $window (Join-Path $root "build\$role.png")
@@ -48,6 +49,56 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('Queue').Items.Count -gt 0) 'Missing-printer capture option'
         }
     } finally { $window.Close() }
+}
+# Drive the rendered panel through the same selectors and button used on an endpoint.
+function Wait-Panel($predicate) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!(& $predicate)) {
+        $window.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 30
+        if ($timer.Elapsed.TotalSeconds -gt 15) { throw 'Comparison panel timed out' }
+    }
+}
+$caseRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PrintDr\Incidents'
+$ids = @([guid]::NewGuid().ToString('N'), [guid]::NewGuid().ToString('N'))
+$panelUi = [Printenician.Desktop]::new($true)
+$window = $panelUi.Window
+try {
+    for ($i = 0; $i -lt 2; $i++) {
+        $kind = @('healthy','incident')[$i]
+        $paper = @('Letter','3x5')[$i]
+        $folder = [IO.Directory]::CreateDirectory((Join-Path $caseRoot $ids[$i])).FullName
+        [IO.File]::WriteAllText((Join-Path $folder 'case.json'), (@{Schema=1;Incident=$ids[$i];Kind=$kind} | ConvertTo-Json))
+        $snap = @{Number=1;Capture=$kind;Snapshot=@{Paper=@{State='OK';Rows=@(@{PaperSize=$paper})}}}
+        [IO.File]::WriteAllText((Join-Path $folder "001-$kind.json"), ($snap | ConvertTo-Json -Depth 8))
+    }
+    $window.Show()
+    $panel = $window.FindName('Comparison')
+    $panel.IsExpanded = $true
+    $body = $window.FindName('CompareBody')
+    Wait-Panel { $body.IsEnabled }
+    $left = $window.FindName('BaselineCase'); $right = $window.FindName('IncidentCase')
+    $left.SelectedItem = @($left.Items | Where-Object { $_.ToString().EndsWith($ids[0].Substring(0,8)) })[0]
+    $right.SelectedItem = @($right.Items | Where-Object { $_.ToString().EndsWith($ids[1].Substring(0,8)) })[0]
+    $action = $window.FindName('Compare')
+    Check $action.IsEnabled 'Selecting two cases enables comparison'
+    $action.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Wait-Panel { $body.IsEnabled }
+    $grid = $window.FindName('CompareRows')
+    Check ($grid.IsVisible -and $grid.Items[0].Field -eq 'Default paper' -and $grid.Items[0].Incident -eq '3x5') 'GUI displays directional differences'
+    $window.UpdateLayout()
+    Save-View $window (Join-Path $root 'build\comparison.png')
+    $right.SelectedItem = $left.SelectedItem
+    Check (!$grid.IsVisible) 'Changing a source clears stale findings'
+    $action.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Wait-Panel { $body.IsEnabled }
+    Check (!$grid.IsVisible -and $window.FindName('CompareStatus').Text -like '*same case ID*') 'Same-case error stays in panel'
+} finally {
+    $window.Close()
+    foreach ($id in $ids) {
+        $folder = Join-Path $caseRoot $id
+        if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    }
 }
 # Verify the exact binary embeds the scripts the privilege-separated launcher uses.
 foreach ($file in 'desktop/Capture.ps1','staff/Launch.cmd','technician/Probe.ps1','technician/Technician.ps1','Configure-PrintRepair.ps1') {
