@@ -126,6 +126,8 @@ namespace Printenician
                 ? "Access denied" : "Unavailable";
         }
 
+        internal const string OperationalChannel = "Microsoft-Windows-PrintService/Operational";
+
         internal static StaffReport ReadSystem(string mode)
         {
             var r = new StaffReport { CapturedUtc = DateTime.UtcNow.ToString("o"), Version = typeof(StaffReport).Assembly.GetName().Version.ToString(3),
@@ -134,7 +136,7 @@ namespace Printenician
             catch (Exception ex) { r.PrintSpooler = Failure(ex); }
             try
             {
-                using (var log = new EventLogConfiguration("Microsoft-Windows-PrintService/Operational"))
+                using (var log = new EventLogConfiguration(OperationalChannel))
                     r.OperationalLog = log.IsEnabled ? "Enabled" : "Disabled";
             }
             catch (Exception ex) { r.OperationalLog = Failure(ex); }

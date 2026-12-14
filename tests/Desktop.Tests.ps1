@@ -48,6 +48,7 @@ foreach ($admin in $false,$true) {
         $role = if ($admin) { 'technician' } else { 'staff' }
         Save-View $window (Join-Path $root "build\$role.png")
         Check ($window.FindName('Service').IsVisible -and $window.FindName('PrintLog').IsVisible) 'Staff and technicians can read system status on opening'
+        Check ($window.FindName('ChangePrintLog').IsVisible -eq $admin -and $window.FindName('ChangePrintLog').IsEnabled -eq $admin) 'Only technicians can configure print history'
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
             Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like '*Operational log): *') 'Diagnostic fields have stable labels and values'
@@ -56,6 +57,7 @@ foreach ($admin in $false,$true) {
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
+            Check (!$window.FindName('ChangePrintLog').IsVisible -and !$window.FindName('ChangePrintLog').IsEnabled) 'Elevated staff preview cannot configure print history'
             Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
@@ -140,6 +142,32 @@ try {
         [IO.File]::WriteAllText((Join-Path $folder "001-$kind.json"), ($snap | ConvertTo-Json -Depth 8))
     }
     $window.Show()
+    # A UI-only preference would disappear on relaunch. Check the real channel independently
+    # after both button actions and restore the runner's original setting even on failure.
+    $channel = 'Microsoft-Windows-PrintService/Operational'
+    $original = (Get-WinEvent -ListLog $channel).IsEnabled
+    $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
+    try {
+        foreach ($expected in (!$original),$original) {
+            $change = $window.FindName('ChangePrintLog')
+            $label = if ($expected) { 'Enable print log' } else { 'Disable print log' }
+            Check ($change.Content -ceq $label) 'Log action names its desired state'
+            $change.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Wait-Panel { $change.IsEnabled }
+            Check ((Get-WinEvent -ListLog $channel).IsEnabled -eq $expected) 'Windows retained the requested setting'
+            $state = if ($expected) { 'Enabled' } else { 'Disabled' }
+            Check ($window.FindName('PrintLog').Text -clike "*: $state") 'Diagnostics reads back the saved channel state'
+        }
+        $window.FindName('Role').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+        $change.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+        Check ((Get-WinEvent -ListLog $channel).IsEnabled -eq $original) 'Even a programmatic preview click cannot change logging'
+        $window.FindName('Role').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+    } finally {
+        $restore = [Diagnostics.Eventing.Reader.EventLogConfiguration]::new($channel)
+        try {
+            if ($restore.IsEnabled -ne $original) { $restore.IsEnabled = $original; $restore.SaveChanges() }
+        } finally { $restore.Dispose() }
+    }
     $panel = $window.FindName('Comparison')
     $panel.IsExpanded = $true
     $body = $window.FindName('CompareBody')

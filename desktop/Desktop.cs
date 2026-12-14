@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -14,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyVersion("0.1.6.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -83,6 +84,7 @@ namespace Printenician
             Button("Refresh").Click += async delegate {
                 if (technician) RefreshDiagnostics(); else await RefreshStaff();
             };
+            Button("ChangePrintLog").Click += async delegate { await ChangePrintLog(); };
             Combo("StaffPrinter").SelectionChanged += delegate { ShowPrinterReading(); };
             Button("StaffExport").Click += async delegate {
                 if (technician || busy) return;
@@ -169,6 +171,7 @@ namespace Printenician
             Window.MinHeight = technician ? 390 : 220;
             Window.Width = technician ? 740 : 600;
             var show = technician ? Visibility.Visible : Visibility.Collapsed;
+            Button("ChangePrintLog").Visibility = show;
             var workbench = Find<StackPanel>("Workbench");
             var comparePanel = Find<Expander>("Comparison");
             workbench.IsEnabled = comparePanel.IsEnabled = technician;
@@ -188,7 +191,6 @@ namespace Printenician
                 if (Combo("Queue").Items.Count == 0) RefreshQueues();
             }
             RefreshDiagnostics();
-            UpdateControls();
         }
 
         void RefreshQueues()
@@ -207,12 +209,36 @@ namespace Printenician
         {
             report = StaffReport.ReadSystem(technician ? "Technician" : elevated ? "Staff preview (elevated account)" : "Staff");
             ShowDiagnostics();
+            UpdateControls();
         }
+
+        async Task ChangePrintLog()
+        {
+            if (!technician || !elevated || busy || !HasLogState) return;
+            bool enable = report.OperationalLog == "Disabled";
+            await RunBusy("Saving print log setting…", () => Task.Run(delegate {
+                using (var channel = new EventLogConfiguration(StaffReport.OperationalChannel))
+                {
+                    if (channel.IsEnabled != enable)
+                    {
+                        channel.IsEnabled = enable;
+                        channel.SaveChanges();
+                    }
+                }
+                using (var saved = new EventLogConfiguration(StaffReport.OperationalChannel))
+                    if (saved.IsEnabled != enable) return "Windows did not retain the requested print log setting.";
+                return enable ? "Print log enabled for future jobs on this PC." : "Print log disabled. Existing events are retained.";
+            }));
+        }
+
+        bool HasLogState { get { return report.OperationalLog == "Enabled" || report.OperationalLog == "Disabled"; } }
 
         void ShowDiagnostics()
         {
             Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
             Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + report.OperationalLog;
+            Button("ChangePrintLog").Content = HasLogState
+                ? (report.OperationalLog == "Enabled" ? "Disable print log" : "Enable print log") : "Change print log";
             if (technician) return;
             var picker = Combo("StaffPrinter");
             var previousPrinter = picker.SelectedItem as StaffPrinter;
@@ -265,6 +291,7 @@ namespace Printenician
             bool hasCapture = previous != null;
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
+            Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
             Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy;
             Combo("Queue").IsEnabled = Combo("Paper").IsEnabled = !busy && !hasCapture;
             Combo("Page").IsEnabled = !busy;
