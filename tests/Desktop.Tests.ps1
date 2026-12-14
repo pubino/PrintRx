@@ -54,6 +54,7 @@ foreach ($admin in $false,$true) {
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
+            Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
             Check (!$window.FindName('Followup').IsVisible) 'Follow-up actions require saved evidence'

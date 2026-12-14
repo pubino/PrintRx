@@ -156,7 +156,10 @@ namespace Printenician
             Window.MinHeight = technician ? 390 : 220;
             Window.Width = technician ? 740 : 600;
             var show = technician ? Visibility.Visible : Visibility.Collapsed;
-            Find<StackPanel>("Workbench").Visibility = Find<Expander>("Comparison").Visibility = show;
+            var workbench = Find<StackPanel>("Workbench");
+            var comparePanel = Find<Expander>("Comparison");
+            workbench.IsEnabled = comparePanel.IsEnabled = technician;
+            workbench.Visibility = comparePanel.Visibility = show;
             var hint = Find<TextBlock>("StaffHint");
             hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             if (elevated) hint.Text = "Previewing staff permissions. Restart printing simulates a request. Select Staff (preview) to return to Technician mode.";
