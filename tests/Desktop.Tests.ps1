@@ -35,6 +35,9 @@ foreach ($admin in $false,$true) {
     $window.Show()
     try {
         $window.UpdateLayout()
+        # QA can identify the running build even when several versions are installed.
+        $version = $window.FindName('AppVersion')
+        Check ($version.IsVisible -and $version.ActualWidth -gt 0 -and $version.Text -ceq ('v' + $assembly.GetName().Version.ToString(3))) 'Visible header version matches the running executable'
         $settings = $window.FindName('Settings')
         $peer = [Windows.Automation.Peers.ButtonAutomationPeer]::new($settings)
         Check ($peer.GetName() -eq 'Open printers') 'Settings accessible name'
