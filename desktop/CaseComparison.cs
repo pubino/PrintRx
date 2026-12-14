@@ -112,6 +112,24 @@ namespace Printenician
         }
     }
 
+    internal static class ReportFile
+    {
+        internal static void Save<T>(string destination, T data)
+        {
+            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                using (var json = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
+                    new DataContractJsonSerializer(typeof(T)).WriteObject(json, data);
+                if (File.Exists(destination)) File.Replace(temp, destination, null);
+                else File.Move(temp, destination);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+    }
+
     [DataContract]
     public sealed class ComparisonRow
     {
@@ -168,16 +186,7 @@ namespace Printenician
             destination = Path.GetFullPath(destination);
             if (Baseline.Source.IsEvidenceFile(destination) || PostIncident.Source.IsEvidenceFile(destination))
                 throw new IOException("Choose a filename outside the source evidence.");
-            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
-                using (var json = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
-                    new DataContractJsonSerializer(typeof(CaseComparison)).WriteObject(json, this);
-                if (File.Exists(destination)) File.Replace(temp, destination, null);
-                else File.Move(temp, destination);
-            }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            ReportFile.Save(destination, this);
         }
 
         static readonly string[,] Fields = {
