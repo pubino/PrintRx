@@ -10,6 +10,8 @@ Open Printenician under the affected account. Use **Refresh status** during the 
 
 Select the affected printer and expand **Test page and job trace**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
 
+After the trace finishes, read **What to check** above the timeline. It shows a next step for each affected stage. If Windows reported port handoff but no page arrived, select **No page observed** under **Observed output** for a destination check.
+
 | Last observation | What to check |
 | --- | --- |
 | Spooler stopped or driver failed to open | Check the service, selected queue and installed driver. |

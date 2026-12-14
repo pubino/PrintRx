@@ -200,6 +200,13 @@ try {
     $pipeline = $window.FindName('TracePipeline').Items
     Check ($pipeline.Count -eq 8 -and $pipeline[1].State -eq 'Failed' -and $pipeline[7].State -eq 'Unobserved') 'Pipeline separates a failed driver from unobserved downstream stages'
     $trace = [Printenician.Desktop].GetField('trace',$instanceFlags).GetValue($panelUi)
+    # A failed open must offer a usable next step without tagging later unobserved stages.
+    $tips = $window.FindName('NextChecks')
+    $guide = $window.FindName('TraceGuidance')
+    Check ($guide.IsVisible -and $tips.Items.Count -eq 1 -and $tips.Items[0].Key -eq 'Printer driver' -and $tips.Items[0].Value -like '*Open printers*') 'Missing printer displays inline driver guidance'
+    $guide.BringIntoView()
+    $window.UpdateLayout()
+    Save-View $window (Join-Path $root 'build\guidance.png')
     $window.FindName('TestOutcome').SelectedIndex = 3
     $tracePath = [IO.Path]::GetTempFileName()
     try {
@@ -219,6 +226,22 @@ try {
     }
     $stages = $trace.GetType().GetMethod('Pipeline',$instanceFlags).Invoke($trace,@())
     Check ($stages[5].State -eq 'Blocked' -and $stages[7].State -eq 'Timed out') 'Pipeline preserves job blockers and attributes timeouts to the pending stage'
+    # Multiple failing stages remain actionable together. A later port event resolves
+    # a queue visibility gap but cannot confirm a physical sheet.
+    $method = $trace.GetType().GetMethod('NextChecks',$instanceFlags)
+    $checks = $method.Invoke($trace,@())
+    Check ($checks.Count -eq 3 -and $checks[1].Key -eq 'Queue' -and $checks[1].Value -like '*paused*' -and $checks[2].Value -like '*before sending another page*') 'Driver, paused queue, and timeout each retain their next steps'
+    $window.FindName('TraceSteps').ItemsSource.Clear()
+    foreach ($row in @(@('Queue','Unverified','Job lookup unavailable'),@('Port handoff','Unverified','Missing event'))) {
+        $record.Invoke($trace,@($stepCtor.Invoke(@([DateTime]::UtcNow.ToString('o'),$row[0],$row[1],$row[2]))))
+    }
+    $checks = $method.Invoke($trace,@())
+    Check ($checks.Count -eq 2 -and $checks[0].Key -eq 'Queue observation' -and $checks[1].Key -eq 'Port observation') 'Missing observations offer checks without asserting failure'
+    $record.Invoke($trace,@($stepCtor.Invoke(@([DateTime]::UtcNow.ToString('o'),'Port handoff','Observed','Event 307'))))
+    $window.FindName('TestOutcome').SelectedIndex = 1
+    Check (!$guide.IsVisible -and $tips.Items.Count -eq 0) 'Confirmed successful output removes stale advice'
+    $window.FindName('TestOutcome').SelectedIndex = 3
+    Check ($guide.IsVisible -and $tips.Items.Count -eq 1 -and $tips.Items[0].Value -like '*output tray*') 'Missing physical output after handoff gets a destination check'
     $window.FindName('TracePanel').IsExpanded = $false
     $panel = $window.FindName('Comparison')
     $panel.IsExpanded = $true

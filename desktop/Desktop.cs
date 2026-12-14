@@ -15,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -100,7 +100,11 @@ namespace Printenician
             Button("SendTest").Click += async delegate { try { await SendTestPage(); } catch (Exception ex) { Status(ex.GetBaseException().Message); } };
             Button("SaveTrace").Click += delegate { RunSafely(SaveTrace); };
             Combo("TestOutcome").ItemsSource = new[] { "Unchecked", "Page printed correctly", "Incorrect output", "No page observed", "File output verified" };
-            Combo("TestOutcome").SelectionChanged += delegate { if (trace != null) trace.PhysicalResult = (string)Combo("TestOutcome").SelectedItem; };
+            Combo("TestOutcome").SelectionChanged += delegate {
+                if (trace == null) return;
+                trace.PhysicalResult = (string)Combo("TestOutcome").SelectedItem;
+                ShowTraceGuidance();
+            };
             Combo("Queue").SelectionChanged += delegate { UpdateTraceControls(); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
@@ -358,6 +362,7 @@ namespace Printenician
             Combo("TestOutcome").SelectedIndex = 0;
             var grid = Find<DataGrid>("TraceSteps");
             grid.ItemsSource = trace.Steps;
+            ShowTraceGuidance();
             var pipeline = Find<ItemsControl>("TracePipeline");
             pipeline.ItemsSource = trace.Pipeline();
             Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
@@ -375,8 +380,16 @@ namespace Printenician
                 }
                 catch (Exception ex) { trace.Steps.Add(new TraceStep(DateTime.UtcNow.ToString("o"), "Trace worker", "Failed", StaffReport.Failure(ex))); }
                 finding.Text = trace.Finding();
+                ShowTraceGuidance();
                 return "Test observation finished. Record the output you saw.";
             }, false);
+        }
+
+        void ShowTraceGuidance()
+        {
+            var checks = trace.NextChecks();
+            Find<ItemsControl>("NextChecks").ItemsSource = checks;
+            Find<Border>("TraceGuidance").Visibility = checks.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void SaveTrace()
