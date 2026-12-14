@@ -38,11 +38,11 @@
      <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <TextBlock x:Name="Service" Foreground="#405D63"/>
-    <DockPanel Margin="0,2,0,12">
-     <Button x:Name="ChangePrintLog" DockPanel.Dock="Right" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
-       ToolTip="Change print-job logging for this PC, including after a restart."/>
+    <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
      <TextBlock x:Name="PrintLog" Foreground="#405D63" VerticalAlignment="Center"/>
-    </DockPanel>
+     <Button x:Name="ChangePrintLog" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
+       ToolTip="Change print-job logging for this PC, including after a restart."/>
+    </StackPanel>
    <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
     <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
     <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
@@ -56,13 +56,55 @@
      <StackPanel Grid.Column="1"><Label Target="{Binding ElementName=Paper}" Padding="0" Content="_Expected paper"/><ComboBox x:Name="Paper" AutomationProperties.Name="Expected paper"/></StackPanel>
     </Grid>
     <WrapPanel><Button x:Name="Healthy" Content="Capture healthy baseline" Background="#176468" Foreground="White"/>
-     <Button x:Name="Incident" Content="Capture incident"/><Button x:Name="Advanced" Content="Technician console"/></WrapPanel>
+     <Button x:Name="Incident" Content="Capture incident"/><Button x:Name="Advanced" Content="Console"/></WrapPanel>
     <StackPanel x:Name="Followup" Visibility="Collapsed">
      <Label Target="{Binding ElementName=Page}" Padding="0" Content="_Physical page result"/><ComboBox x:Name="Page" AutomationProperties.Name="Physical page result"/>
      <WrapPanel><Button x:Name="Again" Content="Capture again" Background="#176468" Foreground="White"/>
       <Button x:Name="Export" Content="Export case ZIP"/><Button x:Name="NewCase" Content="New case"/></WrapPanel>
     </StackPanel>
    </StackPanel>
+   <Expander x:Name="TracePanel" Header="Test page and job trace" Margin="0,6,0,8" FontSize="16" FontWeight="SemiBold">
+    <StackPanel Margin="0,8,0,0" TextElement.FontSize="14" TextElement.FontWeight="Normal">
+     <TextBlock x:Name="TraceTarget" Margin="0,0,0,8"/>
+     <Button x:Name="SendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
+     <StackPanel x:Name="TraceResults" Visibility="Collapsed">
+      <TextBlock x:Name="TraceCaption" FontWeight="SemiBold" Margin="0,2,0,6"/>
+      <ItemsControl x:Name="TracePipeline" Margin="0,1,0,8" AutomationProperties.Name="Print pipeline stages">
+       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <Border Margin="0,0,5,4" Padding="6,3" Background="#EDF2F2" CornerRadius="3" ToolTip="{Binding Evidence}">
+         <StackPanel>
+          <TextBlock Text="{Binding Stage}" FontSize="12" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding State}" FontSize="12"><TextBlock.Style><Style TargetType="TextBlock">
+           <Setter Property="Foreground" Value="#485F65"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding State}" Value="Observed"><Setter Property="Foreground" Value="#11644E"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Blocked"><Setter Property="Foreground" Value="#994000"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Failed"><Setter Property="Foreground" Value="#A12428"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Error"><Setter Property="Foreground" Value="#A12428"/></DataTrigger>
+           </Style.Triggers></Style></TextBlock.Style></TextBlock>
+         </StackPanel>
+        </Border>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <DataGrid x:Name="TraceSteps" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
+       HeadersVisibility="Column" MaxHeight="250" GridLinesVisibility="Horizontal" AlternatingRowBackground="#F3F7F7" AutomationProperties.Name="Print job timeline">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="68"/>
+        <DataGridTextColumn Header="Stage" Binding="{Binding Stage}" Width="110"/>
+        <DataGridTextColumn Header="Result" Binding="{Binding State}" Width="85"/>
+        <DataGridTextColumn Header="Evidence" Binding="{Binding Evidence}" Width="*"><DataGridTextColumn.ElementStyle>
+         <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+        </DataGridTextColumn.ElementStyle></DataGridTextColumn>
+       </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock x:Name="TraceFinding" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
+      <Label Target="{Binding ElementName=TestOutcome}" Padding="0" Content="Observed output"/>
+      <ComboBox x:Name="TestOutcome" AutomationProperties.Name="Observed test page output"/>
+      <Button x:Name="SaveTrace" Content="Save job trace…" HorizontalAlignment="Left"/>
+     </StackPanel>
+    </StackPanel>
+   </Expander>
    <ProgressBar x:Name="Progress" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6"/>
    <TextBlock x:Name="Status" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,12" FontWeight="SemiBold"/>
    <TextBox x:Name="Findings" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Padding="12" MinHeight="88" MaxHeight="220" VerticalScrollBarVisibility="Auto" BorderBrush="#CEDADB" AutomationProperties.Name="Capture findings"/>

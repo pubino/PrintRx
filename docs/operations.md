@@ -3,7 +3,7 @@
 ## Enable the staff restart button
 
 1. On the target PC, run `whoami /user` in the **staff member’s normal session**. Copy the SID.
-2. IT can compare `Get-FileHash .\Printenician.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open **Technician console**.
+2. IT can compare `Get-FileHash .\Printenician.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open **Console**.
 3. Choose **2 — Set up staff restart**, enter the staff SID, review the preview, and confirm. Enter closes the console and returns to the GUI.
 4. Open the app normally as the staff member. On an idle PC, choose **Restart printing** and verify a one-page print on the expected paper. Repeat during an actual stall before expanding the pilot.
 
@@ -11,7 +11,7 @@ Setup creates the on-demand task `\PrintDr-RestartSpooler`. The selected SID rec
 
 ## If Windows blocks a script
 
-Staff GUI actions use Windows directly. Technician captures and restarts show consent, findings, and errors in Printenician. Only **Technician console** opens a terminal.
+Staff GUI actions use Windows directly. Technician captures and restarts show consent, findings, and errors in Printenician. Only **Console** opens a terminal.
 
 | Prompt or restriction | Action |
 | --- | --- |
@@ -24,6 +24,6 @@ To use the console independently, extract the **Source code (zip)** for your ver
 
 ## Remove or deploy
 
-For removal, use **Technician console → 3 — Remove staff restart**, review the preview and confirm. Close the app and delete the executable. Review saved cases separately under the collecting account’s profile. Keep any ticket evidence required by local retention policy.
+For removal, use **Console → 3 — Remove staff restart**, review the preview and confirm. Close the app and delete the executable. Review saved cases separately under the collecting account’s profile. Keep any ticket evidence required by local retention policy.
 
 For an Intune pilot, package the approved executable and setup script as a Win32 app. Install under System to a protected folder, supply the intended staff or group SID, and provide a normal-user shortcut. Detect the executable version and expected task grant. Uninstall the task with `Configure-PrintRepair.ps1 -Remove`, then remove the shortcut and executable. [Intune Win32 deployment](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32)

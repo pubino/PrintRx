@@ -51,7 +51,12 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('ChangePrintLog').IsVisible -eq $admin -and $window.FindName('ChangePrintLog').IsEnabled -eq $admin) 'Only technicians can configure print history'
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
-            Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like '*Operational log): *') 'Diagnostic fields have stable labels and values'
+            Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like 'Print Job History: *') 'Diagnostic fields have stable labels and values'
+            $logLabel = $window.FindName('PrintLog')
+            $logButton = $window.FindName('ChangePrintLog')
+            $offset = $logButton.TranslatePoint([Windows.Point]::new(0,0),$logLabel)
+            Check ($offset.X -ge $logLabel.ActualWidth -and $offset.X -le ($logLabel.ActualWidth + 12) -and [math]::Abs($offset.Y + ($logButton.ActualHeight - $logLabel.ActualHeight)/2) -le 2) 'Print history action sits immediately beside its label'
+            Check ($window.FindName('Advanced').Content -ceq 'Console') 'Compact console label'
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
@@ -122,7 +127,7 @@ function Wait-Panel($predicate) {
     while (!(& $predicate)) {
         $window.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
         Start-Sleep -Milliseconds 30
-        if ($timer.Elapsed.TotalSeconds -gt 15) { throw 'Comparison panel timed out' }
+        if ($timer.Elapsed.TotalSeconds -gt 30) { throw 'Desktop operation timed out' }
     }
 }
 $caseRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PrintDr\Incidents'
@@ -168,6 +173,53 @@ try {
             if ($restore.IsEnabled -ne $original) { $restore.IsEnabled = $original; $restore.SaveChanges() }
         } finally { $restore.Dispose() }
     }
+    # A history event for another printer, another job, or another failed document
+    # must never turn this trace into a reported success or failure.
+    $matchesEvent = $assembly.GetType('Printenician.TestPage').GetMethod('Matches',$flags)
+    foreach ($probe in @(
+        @{Id=307; Fields=[string[]]@('42','redacted','user','pc','Queue A'); Want=$true},
+        @{Id=307; Fields=[string[]]@('42','redacted','user','pc','Queue B'); Want=$false},
+        @{Id=842; Fields=[string[]]@('41','processor','Queue A'); Want=$false},
+        @{Id=842; Fields=[string[]]@('42','processor','QUEUE A'); Want=$true},
+        @{Id=372; Fields=[string[]]@('other title','user','Queue A'); Want=$false},
+        @{Id=372; Fields=[string[]]@('our title','user','Queue A'); Want=$true},
+        @{Id=307; Fields=[string[]]@('42'); Want=$false}
+    )) {
+        Check ($matchesEvent.Invoke($null,@($probe.Id,$probe.Fields,'Queue A',42,'our title')) -eq $probe.Want) 'Correlate event by job, destination and event schema'
+    }
+    $window.FindName('Queue').SelectedIndex = 0
+    Check (!$window.FindName('SendTest').IsEnabled) 'Whole PC selection cannot send a test job'
+    $window.FindName('TracePanel').IsExpanded = $true
+    # Use a nonexistent queue so the test never sends to the runner's default printer.
+    $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null))
+    Wait-Panel { $testTask.IsCompleted }
+    $null = $testTask.GetAwaiter().GetResult()
+    $steps = $window.FindName('TraceSteps').Items
+    Check ($steps.Count -gt 1 -and $steps[$steps.Count-1].State -eq 'Failed') 'Failed test page preserves the exact stage'
+    Check ($window.FindName('TraceFinding').Text -like 'Printer driver:*' -and $window.FindName('SaveTrace').IsEnabled) 'Invalid printer yields an exportable driver-stage diagnosis'
+    $pipeline = $window.FindName('TracePipeline').Items
+    Check ($pipeline.Count -eq 8 -and $pipeline[1].State -eq 'Failed' -and $pipeline[7].State -eq 'Unobserved') 'Pipeline separates a failed driver from unobserved downstream stages'
+    $trace = [Printenician.Desktop].GetField('trace',$instanceFlags).GetValue($panelUi)
+    $window.FindName('TestOutcome').SelectedIndex = 3
+    $tracePath = [IO.Path]::GetTempFileName()
+    try {
+        $trace.GetType().GetMethod('Export',$instanceFlags).Invoke($trace,@($tracePath))
+        $raw = [IO.File]::ReadAllText($tracePath)
+        $savedTrace = $raw | ConvertFrom-Json
+        Check ($raw -notlike '*missing-synthetic-printer*' -and $savedTrace.Steps.Count -eq $steps.Count -and $savedTrace.QueueKey -and $savedTrace.PhysicalResult -eq 'No page observed') 'Trace exports observations and the separate operator result using a queue key'
+    } finally { Remove-Item -LiteralPath $tracePath }
+    # A later inconclusive poll must not erase a recorded pause. A driver timeout
+    # belongs to the pending stage, even if Windows never returned an error code.
+    $stepCtor = [Printenician.TraceStep].GetConstructors($instanceFlags)[0]
+    $record = $trace.GetType().GetMethod('Record',$instanceFlags)
+    foreach ($row in @(@('Queue','Blocked','Paused'),@('Queue','Unverified','Job lookup unavailable'),
+                       @('Port handoff','Checking','Checking port'),@('Trace worker','Timed out','Check the queue'))) {
+        $item = $stepCtor.Invoke(@([DateTime]::UtcNow.ToString('o'),$row[0],$row[1],$row[2]))
+        $record.Invoke($trace,@($item))
+    }
+    $stages = $trace.GetType().GetMethod('Pipeline',$instanceFlags).Invoke($trace,@())
+    Check ($stages[5].State -eq 'Blocked' -and $stages[7].State -eq 'Timed out') 'Pipeline preserves job blockers and attributes timeouts to the pending stage'
+    $window.FindName('TracePanel').IsExpanded = $false
     $panel = $window.FindName('Comparison')
     $panel.IsExpanded = $true
     $body = $window.FindName('CompareBody')

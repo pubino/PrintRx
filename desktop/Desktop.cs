@@ -15,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.1.6.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -25,6 +25,11 @@ namespace Printenician
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--test-page")
+            {
+                if (Console.IsInputRedirected && Console.IsOutputRedirected) TestPage.Worker();
+                return;
+            }
             if (args.Length == 1 && args[0] == "--read-printer-status")
             {
                 if (Console.IsOutputRedirected) QueueInventory.WriteWorkerResult();
@@ -53,6 +58,7 @@ namespace Printenician
         bool technician;
         ComparisonPanel comparison;
         StaffReport report;
+        JobTrace trace;
         readonly Action<ProcessStartInfo> launchElevated;
         bool busy, awaitingPage;
         string caseId, previous, kit;
@@ -91,6 +97,11 @@ namespace Printenician
                 if (report.QueueInventoryStatus == "Not checked") await RefreshStaff();
                 RunSafely(ExportStaff);
             };
+            Button("SendTest").Click += async delegate { try { await SendTestPage(); } catch (Exception ex) { Status(ex.GetBaseException().Message); } };
+            Button("SaveTrace").Click += delegate { RunSafely(SaveTrace); };
+            Combo("TestOutcome").ItemsSource = new[] { "Unchecked", "Page printed correctly", "Incorrect output", "No page observed", "File output verified" };
+            Combo("TestOutcome").SelectionChanged += delegate { if (trace != null) trace.PhysicalResult = (string)Combo("TestOutcome").SelectedItem; };
+            Combo("Queue").SelectionChanged += delegate { UpdateTraceControls(); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
@@ -115,10 +126,10 @@ namespace Printenician
             Button("NewCase").Click += delegate { ResetCase(); };
             Button("Advanced").Click += async delegate
             {
-                await RunBusy("Technician console is open.", async delegate
+                await RunBusy("Console is open.", async delegate
                 {
                     int exit = await OpenTechnicianConsole();
-                    return exit == 0 ? "Technician console closed." : "The console ended before completing. Review the message in the console.";
+                    return exit == 0 ? "Console closed." : "The console ended before completing. Review the message in the console.";
                 });
             };
             Window.Closing += delegate(object sender, CancelEventArgs args)
@@ -166,6 +177,9 @@ namespace Printenician
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            trace = null;
+            Find<DataGrid>("TraceSteps").ItemsSource = null;
+            Find<StackPanel>("TraceResults").Visibility = Visibility.Collapsed;
             Button("Role").Content = technician ? "Technician" : elevated ? "Staff (preview)" : "Staff";
             Button("Role").ToolTip = technician ? "Switch to Staff preview" : "Switch to Technician mode";
             Window.MinHeight = technician ? 390 : 220;
@@ -236,7 +250,7 @@ namespace Printenician
         void ShowDiagnostics()
         {
             Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
-            Find<TextBlock>("PrintLog").Text = "Print job history (Operational log): " + report.OperationalLog;
+            Find<TextBlock>("PrintLog").Text = "Print Job History: " + report.OperationalLog;
             Button("ChangePrintLog").Content = HasLogState
                 ? (report.OperationalLog == "Enabled" ? "Disable print log" : "Enable print log") : "Change print log";
             if (technician) return;
@@ -258,6 +272,7 @@ namespace Printenician
             if (report == null) return;
             report.SelectedQueueKey = item == null ? null : item.Reading.QueueKey;
             var text = Find<TextBlock>("StaffReading");
+            UpdateTraceControls();
             if (item == null) { text.Text = ""; return; }
             var r = item.Reading;
             text.Text = "Windows queue status: " + (r.Status ?? "Unavailable") +
@@ -288,6 +303,7 @@ namespace Printenician
 
         void UpdateControls()
         {
+            UpdateTraceControls();
             bool hasCapture = previous != null;
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
@@ -298,6 +314,79 @@ namespace Printenician
             Button("Healthy").Visibility = Button("Incident").Visibility = hasCapture ? Visibility.Collapsed : Visibility.Visible;
             Find<StackPanel>("Followup").Visibility = hasCapture ? Visibility.Visible : Visibility.Collapsed;
             Find<ProgressBar>("Progress").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        string TestDestination()
+        {
+            if (technician) return Combo("Queue").SelectedIndex > 0 ? Combo("Queue").SelectedItem as string : null;
+            var printer = Combo("StaffPrinter").SelectedItem as StaffPrinter;
+            return printer == null ? null : printer.Name;
+        }
+
+        void UpdateTraceControls()
+        {
+            string printer = TestDestination();
+            Find<TextBlock>("TraceTarget").Text = printer != null ? "Send one test page to " + printer + "." :
+                technician ? "Select a printer above to send a test page." : "Refresh status and select the affected printer above.";
+            Button("SendTest").IsEnabled = !busy && printer != null;
+            Button("SaveTrace").IsEnabled = Combo("TestOutcome").IsEnabled = !busy && trace != null;
+        }
+
+        async Task SendTestPage()
+        {
+            string printer = TestDestination();
+            if (busy || printer == null) return;
+            string output = null;
+            // Prompt for the PDF destination in our window before entering the driver.
+            var staffPrinter = Combo("StaffPrinter").SelectedItem as StaffPrinter;
+            string driver = !technician && staffPrinter != null ? staffPrinter.Reading.Driver : null;
+            if (technician)
+                using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Print\Printers\" + printer))
+                    if (key != null) driver = key.GetValue("Printer Driver") as string;
+            if (string.Equals(driver, "Microsoft Print To PDF", StringComparison.OrdinalIgnoreCase))
+            {
+                var dialog = new SaveFileDialog { Title = "Save test page PDF", Filter = "PDF file (*.pdf)|*.pdf", FileName = "Printenician-test.pdf" };
+                if (dialog.ShowDialog(Window) != true) return;
+                output = dialog.FileName;
+            }
+            await TracePage(printer, output);
+        }
+
+        async Task TracePage(string printer, string output)
+        {
+            trace = new JobTrace(printer, technician ? "Technician" : elevated ? "Staff preview" : "Staff");
+            Combo("TestOutcome").SelectedIndex = 0;
+            var grid = Find<DataGrid>("TraceSteps");
+            grid.ItemsSource = trace.Steps;
+            var pipeline = Find<ItemsControl>("TracePipeline");
+            pipeline.ItemsSource = trace.Pipeline();
+            Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
+            var finding = Find<TextBlock>("TraceFinding");
+            finding.Text = "Watching the test job…";
+            Find<StackPanel>("TraceResults").Visibility = Visibility.Visible;
+            await RunBusy("Tracking the test page…", async delegate {
+                try
+                {
+                    await Task.Run(() => JobTrace.RunWorker(printer, output, step => Window.Dispatcher.Invoke(new Action(delegate {
+                        trace.Record(step);
+                        pipeline.ItemsSource = trace.Pipeline();
+                        grid.ScrollIntoView(step);
+                    }))));
+                }
+                catch (Exception ex) { trace.Steps.Add(new TraceStep(DateTime.UtcNow.ToString("o"), "Trace worker", "Failed", StaffReport.Failure(ex))); }
+                finding.Text = trace.Finding();
+                return "Test observation finished. Record the output you saw.";
+            }, false);
+        }
+
+        void SaveTrace()
+        {
+            if (trace == null || busy) return;
+            var dialog = new SaveFileDialog { Title = "Save job trace", Filter = "Job trace (*.json)|*.json",
+                FileName = "Printenician-trace-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json" };
+            if (dialog.ShowDialog(Window) != true) return;
+            trace.Export(dialog.FileName);
+            Status("Job trace saved to " + dialog.FileName);
         }
 
         void ResetCase()
