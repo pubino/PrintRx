@@ -16,7 +16,7 @@ Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics al
 
 ## When a printer stops printing
 
-**Staff workflow in the 0.1.5 QA build**
+**Staff workflow in the QA build**
 
 1. While the printer is stalled, open Printenician normally. **Diagnostics** shows the Print Spooler state and whether Windows is recording print-job history.
 2. Select **Refresh status** and choose the affected printer to see its Windows queue status, waiting job count, driver and port.
@@ -30,6 +30,7 @@ Select **Open printers** to inspect the queue in Windows. If it remains stalled,
 | --- | --- |
 | Record a working baseline | Choose **Capture healthy baseline**. Print one page from the staff member’s usual app. Select the physical result, choose **Capture again**, then **Export case ZIP**. |
 | Diagnose an incident | Choose **Capture incident** before reconnecting, rebooting, or removing the printer. If the queue is missing, select **Whole PC / missing printer**. Read the findings. |
+| Record future print events (0.1.6 QA) | In **Technician → Diagnostics**, select **Enable print log** before reproducing the issue. Windows keeps recording across restarts. Select **Disable print log** to stop recording and retain existing events. |
 | Test a spooler restart | Choose **Restart printing**. Approve any policy or publisher prompts in the app. Technician mode saves fresh evidence before requesting the restart. Check the printed page, select its result, and choose **Capture again** to compare. |
 | Compare two cases | Expand **Compare saved cases**. Select the baseline and post-incident cases, choose one numbered capture from each, then select **Compare captures**. Use **Browse** for a ZIP or **case.json**. **Export comparison…** saves the displayed results as JSON. **Clear comparison** resets both selections. |
 

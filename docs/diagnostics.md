@@ -8,6 +8,8 @@ Open Printenician under the affected account. Use **Refresh status** during the 
 
 ## Technician case
 
+To collect print history for an intermittent fault, select **Enable print log** in Technician **Diagnostics** before reproducing it. Windows saves this setting on the PC across app and Windows restarts. Earlier jobs cannot be recovered from a period when the channel was disabled. Select **Disable print log** to stop future events. Previously recorded events remain subject to the channel’s retention settings. **Refresh status** reads the current setting if another administrator or policy changes it.
+
 Start with the numbered `.txt` findings. Open the matching `.json` for probe results, UTC timestamps, and event record numbers. Use **Capture again** after changing one thing so the comparison has a clear interpretation.
 
 In Technician mode, expand **Compare saved cases**. Select a known-good baseline and a separate post-incident case from this account, or browse for a case’s **case.json** or exported ZIP. Each selector defaults to its highest-numbered capture. Choose the incident capture from the time of the fault to investigate a stall, or **after-restart** to inspect recovery. Then select **Compare captures**.

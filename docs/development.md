@@ -8,7 +8,7 @@ On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and the .NET 
 .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
 ```
 
-Run the desktop suite in an elevated STA Windows PowerShell session. It renders staff and technician windows, checks accessible controls and embedded resources, and exercises the windowless capture worker under Restricted and AllSigned policies. It verifies cancellation before data collection and saves a read-only baseline in a temporary case. The desktop suite also compares two synthetic local cases through the WPF panel. The portable suite checks folder and ZIP comparisons, incomplete evidence and capture selection. It includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
+Run the desktop suite in an elevated STA Windows PowerShell session. It renders staff and technician windows, checks accessible controls and embedded resources, and exercises the windowless capture worker under Restricted and AllSigned policies. It verifies cancellation before data collection and saves a read-only baseline in a temporary case. On the test PC it enables and disables the PrintService Operational channel and restores the original setting. The desktop suite also compares two synthetic local cases through the WPF panel. The portable suite checks folder and ZIP comparisons, incomplete evidence and capture selection. It includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
 
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 

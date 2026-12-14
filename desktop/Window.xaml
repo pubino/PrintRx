@@ -38,7 +38,11 @@
      <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <TextBlock x:Name="Service" Foreground="#405D63"/>
-    <TextBlock x:Name="PrintLog" Foreground="#405D63" Margin="0,2,0,12"/>
+    <DockPanel Margin="0,2,0,12">
+     <Button x:Name="ChangePrintLog" DockPanel.Dock="Right" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
+       ToolTip="Change print-job logging for this PC, including after a restart."/>
+     <TextBlock x:Name="PrintLog" Foreground="#405D63" VerticalAlignment="Center"/>
+    </DockPanel>
    <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
     <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
     <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
