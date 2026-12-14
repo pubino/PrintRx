@@ -1,4 +1,4 @@
-name: Verify public download
+name: Verify signed release
 on:
   release:
     types: [published]
@@ -8,14 +8,52 @@ on:
         description: Published version to verify
         required: true
         type: string
+      draft:
+        description: Verify the draft assets before publication
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  stage-draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only accounts with push access can see draft assets. This job only
+    # downloads fixed asset names; the Windows job runs with read access.
+    permissions:
+      contents: write
+    steps:
+      - name: Read draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Printenician.exe --pattern SHA256SUMS.txt --dir candidate
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: draft-assets
+          path: candidate
+          if-no-files-found: error
+          retention-days: 1
   launch:
+    needs: stage-draft
+    if: always() && !cancelled() && (needs.stage-draft.result == 'success' || needs.stage-draft.result == 'skipped')
     runs-on: windows-2022
     timeout-minutes: 5
     steps:
-      - name: Verify the release asset and launch the Windows GUI
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.draft
+        with:
+          name: draft-assets
+          path: candidate
+      - name: Verify checksum, signatures and launch
         shell: powershell
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -23,12 +61,22 @@ jobs:
           if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
           $base = "https://github.com/pubino/printenician/releases/download/$env:RELEASE_TAG"
           $p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'
-          Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/Printenician.exe" -OutFile $p
           $sumFile = Join-Path $env:TEMP 'Printenician-SHA256SUMS.txt'
-          Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt" -OutFile $sumFile
+          if (Test-Path -LiteralPath 'candidate/Printenician.exe') {
+              Copy-Item -LiteralPath 'candidate/Printenician.exe' -Destination $p
+              Copy-Item -LiteralPath 'candidate/SHA256SUMS.txt' -Destination $sumFile
+          } else {
+              Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/Printenician.exe" -OutFile $p
+              Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt" -OutFile $sumFile
+          }
           $sums = Get-Content -LiteralPath $sumFile -Raw
           if ($sums.Trim() -notmatch '^([a-fA-F0-9]{64})  Printenician\.exe$') { throw 'Invalid checksum file' }
           if ((Get-FileHash $p -Algorithm SHA256).Hash -ne $Matches[1]) { throw 'Download hash mismatch' }
+          if ($env:RELEASE_TAG -ne 'v0.1.0') {
+              & .\scripts\Test-ReleaseSignature.ps1 -Executable $p
+              $version = [Reflection.AssemblyName]::GetAssemblyName($p).Version.ToString(3)
+              if (('v' + $version) -ne $env:RELEASE_TAG) { throw 'Assembly version and release tag differ' }
+          }
           Add-Type -AssemblyName UIAutomationClient
           $process = Start-Process -FilePath $p -PassThru
           try {
@@ -43,7 +91,7 @@ jobs:
                   $action = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
               } until ($action -or [datetime]::UtcNow -gt $limit)
               if (!$action) { throw 'The downloaded app did not expose its printer action' }
-              Write-Output '2 release checks passed, 0 skipped (published checksum and live application launch).'
+              Write-Output '2 release checks passed, 0 skipped (checksum and live application launch).'
           } finally {
               if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(5000)) { $process.Kill() } }
               $process.Dispose()

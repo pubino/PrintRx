@@ -7,12 +7,12 @@ Diagnose an offline or stalled Windows USB printer while the fault is still pres
 In a regular **Windows PowerShell** window, paste this one line. It saves the portable app in your profile and opens the staff view.
 
 ```powershell
-$p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/pubino/printenician/releases/download/v0.1.0/Printenician.exe' -OutFile $p; Start-Process -FilePath $p
+$p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/pubino/printenician/releases/download/v0.1.1/Printenician.exe' -OutFile $p; Start-Process -FilePath $p
 ```
 
-Next time, open `%LOCALAPPDATA%\Printenician.exe`. Close the app before downloading it again. You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/printenician/releases/tag/v0.1.0).
+Next time, open `%LOCALAPPDATA%\Printenician.exe`. Close the app before downloading it again. You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/printenician/releases/tag/v0.1.1).
 
-Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The pilot executable is unsigned. If application control blocks it, give the release to endpoint IT for approval.
+Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its five runtime scripts are signed and timestamped by **Princeton University**. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
 
 ## When a printer stops printing
 

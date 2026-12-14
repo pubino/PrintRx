@@ -5,11 +5,19 @@ On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and the .NET 
 ```powershell
 .\scripts\Build.ps1
 .\tests\Check.ps1
-.\tests\Desktop.Tests.ps1
+.\tests\Desktop.Tests.ps1 -TestApprovedPublisher
 ```
 
 Run the desktop suite in an elevated STA Windows PowerShell session. It renders staff and technician windows, checks accessible controls and embedded resources, and captures a read-only baseline in a temporary case. The portable suite includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
 
+The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
+
 The executable and validation screenshots are written to `build/`. Run `build\Printenician.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.
 
-For a release, take the executable from the successful **Windows-desktop** artifact for the exact release commit. Publish it with its SHA-256 as `Printenician.exe` and `SHA256SUMS.txt`, then verify the public download against the checksum. Test physical output and paper size on a real USB printer during the departmental pilot.
+## Publish a signed release
+
+1. On a trusted release workstation, sign the five runtime scripts identified in `.gitattributes` with the approved Azure Artifact Signing Public Trust profile. Use SHA-256 and an RFC 3161 timestamp. Preserve exact bytes when committing the scripts. Build and test the release commit on Windows.
+2. Download `Printenician.exe` from the successful **Windows-desktop** artifact for the merge commit. Sign and timestamp that file with the same publisher. Generate `SHA256SUMS.txt` from the signed executable.
+3. Upload both assets to a draft release targeting the merge commit. Run **Verify signed release** on the release commit with the tag and **draft** selected. Publish after Windows verifies the six signatures, checksum, version and GUI launch. The published-release workflow repeats verification against the public download.
+
+Jsign 7.6 supports the runtime scripts and executable. Get a short-lived Azure CLI token for `https://codesigning.azure.net` on the release workstation. Supply it to Jsign through `--storepass env:PRINTENICIAN_SIGNING_TOKEN`, with `--storetype TRUSTEDSIGNING`, the regional endpoint as `--keystore`, and `account/profile` as `--alias`. Keep the token out of source control, command arguments and CI. [Jsign reference](https://ebourg.github.io/jsign/) · [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
