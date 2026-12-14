@@ -63,13 +63,16 @@ $caseRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Pr
 $ids = @([guid]::NewGuid().ToString('N'), [guid]::NewGuid().ToString('N'))
 $panelUi = [Printenician.Desktop]::new($true)
 $window = $panelUi.Window
+# Direct PowerShell event dispatch lacks the WPF message loop's synchronization context.
+$priorContext = [Threading.SynchronizationContext]::Current
+[Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new($window.Dispatcher))
 try {
     for ($i = 0; $i -lt 2; $i++) {
         $kind = @('healthy','incident')[$i]
         $paper = @('Letter','3x5')[$i]
         $folder = [IO.Directory]::CreateDirectory((Join-Path $caseRoot $ids[$i])).FullName
         [IO.File]::WriteAllText((Join-Path $folder 'case.json'), (@{Schema=1;Incident=$ids[$i];Kind=$kind} | ConvertTo-Json))
-        $snap = @{Number=1;Capture=$kind;Snapshot=@{Paper=@{State='OK';Rows=@(@{PaperSize=$paper})}}}
+        $snap = @{Number=1;Capture=$kind;Snapshot=@{Utc='2026-12-14T12:34:56Z';Paper=@{State='OK';Rows=@(@{PaperSize=$paper})}}}
         [IO.File]::WriteAllText((Join-Path $folder "001-$kind.json"), ($snap | ConvertTo-Json -Depth 8))
     }
     $window.Show()
@@ -86,6 +89,7 @@ try {
     Wait-Panel { $body.IsEnabled }
     $grid = $window.FindName('CompareRows')
     Check ($grid.IsVisible -and $grid.Items[0].Field -eq 'Default paper' -and $grid.Items[0].Incident -eq '3x5') 'GUI displays directional differences'
+    Check ($window.FindName('CompareStatus').Text -like '*2026-12-14 12:34:56 UTC*') 'Report identifies the time of the selected captures'
     $window.UpdateLayout()
     Save-View $window (Join-Path $root 'build\comparison.png')
     $right.SelectedItem = $left.SelectedItem
@@ -95,6 +99,7 @@ try {
     Check (!$grid.IsVisible -and $window.FindName('CompareStatus').Text -like '*same case ID*') 'Same-case error stays in panel'
 } finally {
     $window.Close()
+    [Threading.SynchronizationContext]::SetSynchronizationContext($priorContext)
     foreach ($id in $ids) {
         $folder = Join-Path $caseRoot $id
         if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }

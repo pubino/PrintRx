@@ -117,8 +117,25 @@ namespace Printenician
         }
     }
 
-    internal static class CaseComparison
+    internal sealed class CaseComparison
     {
+        internal readonly ComparisonRow[] Rows;
+        internal readonly string CaptureTimes;
+
+        CaseComparison(IEnumerable<ComparisonRow> rows, XElement left, XElement right)
+        {
+            Rows = rows.OrderBy(r => r.Result == "Changed" ? 0 : r.Result == "Incomplete" ? 1 : 2).ToArray();
+            CaptureTimes = "Baseline: " + Time(left) + "   ·   Post-incident: " + Time(right);
+        }
+
+        static string Time(XElement capture)
+        {
+            DateTimeOffset utc;
+            string value = (string)capture.Element("Snapshot").Element("Utc");
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out utc)
+                ? utc.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) : "Time unavailable";
+        }
+
         static readonly string[,] Fields = {
             { "Service", "State", "Spooler state" }, { "Service", "ProcessId", "Spooler PID" },
             { "Queue", "Found", "Queue present" }, { "Queue", "Key", "Queue key" },
@@ -161,7 +178,7 @@ namespace Printenician
             return present;
         }
 
-        internal static ComparisonRow[] Compare(SavedCase baseline, string before, SavedCase incident, string after)
+        internal static CaseComparison Compare(SavedCase baseline, string before, SavedCase incident, string after)
         {
             if (string.Equals(baseline.Id, incident.Id, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Choose two different cases. These selections have the same case ID.");
@@ -182,7 +199,7 @@ namespace Printenician
             bool bothTested = !string.IsNullOrEmpty(oldPage) && !string.IsNullOrEmpty(newPage) && oldPage != "Untested" && newPage != "Untested";
             rows.Add(new ComparisonRow("Physical page", string.IsNullOrEmpty(oldPage) ? "Untested" : oldPage,
                 string.IsNullOrEmpty(newPage) ? "Untested" : newPage, bothTested));
-            return rows.OrderBy(r => r.Result == "Changed" ? 0 : r.Result == "Incomplete" ? 1 : 2).ToArray();
+            return new CaseComparison(rows, left, right);
         }
     }
 }

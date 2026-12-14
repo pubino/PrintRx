@@ -134,13 +134,15 @@ namespace Printenician
             var baseline = (SavedCase)left.SelectedItem; var incident = (SavedCase)right.SelectedItem;
             string a = (string)before.SelectedItem, b = (string)after.SelectedItem;
             await Run("Comparing captures…", async delegate {
-                var rows = await Task.Run(() => CaseComparison.Compare(baseline, a, incident, b));
+                var result = await Task.Run(() => CaseComparison.Compare(baseline, a, incident, b));
+                var rows = result.Rows;
                 grid.ItemsSource = rows;
                 grid.Visibility = Visibility.Visible;
                 int changes = rows.Count(r => r.Result == "Changed"), incomplete = rows.Count(r => r.Result == "Incomplete");
                 status.Text = changes + " changed · " + incomplete + " incomplete · " + (rows.Length - changes - incomplete) + " same";
                 if (rows.Any(r => r.Field == "Queue key" && r.Result == "Changed"))
                     status.Text += ". These captures identify different queues.";
+                status.Text += Environment.NewLine + result.CaptureTimes;
                 grid.BringIntoView();
             });
         }

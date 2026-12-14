@@ -4,7 +4,7 @@ $testApi = @'
 public static class CompareFixture {
     public static string[] Captures(string path) { return new Printenician.SavedCase(path).Captures; }
     public static Printenician.ComparisonRow[] Run(string left, string before, string right, string after) {
-        return Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after);
+        return Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after).Rows;
     }
 }
 '@
