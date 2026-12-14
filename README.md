@@ -12,7 +12,7 @@ $p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'; Invoke-WebRequest -UseBasic
 
 Next time, open `%LOCALAPPDATA%\Printenician.exe`. Close the app before downloading it again. You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/printenician/releases/tag/v0.1.1).
 
-Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its five runtime scripts are signed and timestamped by **Princeton University**. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
+Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its five runtime scripts carry timestamped **Princeton University** signatures. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
 
 ## When a printer stops printing
 
