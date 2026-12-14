@@ -29,6 +29,8 @@ namespace Printenician
         {
             using (var process = Process.Start(StartInfo(kit, inputs)))
             {
+                // The framework writer may prefix the first answer with a BOM on UTF-8 Windows hosts.
+                var input = process.StandardInput.BaseStream;
                 var errors = process.StandardError.ReadToEndAsync();
                 try
                 {
@@ -38,7 +40,9 @@ namespace Printenician
                         if (line != "policy AllSigned" && line != "policy RemoteSigned" &&
                             !System.Text.RegularExpressions.Regex.IsMatch(line, @"^publisher [0-9A-F]{40}$"))
                             throw new IOException("Unexpected response from Windows PowerShell.");
-                        process.StandardInput.WriteLine(confirm(line) ? "yes" : "no");
+                        byte[] answer = Encoding.ASCII.GetBytes(confirm(line) ? "yes\r\n" : "no\r\n");
+                        input.Write(answer, 0, answer.Length);
+                        input.Flush();
                     }
                     process.WaitForExit();
                     if (process.ExitCode == 2) throw new OperationCanceledException();
@@ -50,7 +54,7 @@ namespace Printenician
                 }
                 finally
                 {
-                    process.StandardInput.Close();
+                    input.Close();
                     process.WaitForExit();
                 }
             }

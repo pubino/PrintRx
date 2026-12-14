@@ -67,6 +67,9 @@ try {
     # Permit only the verified capture certificates, and restore this test account on exit.
     $added = @()
     $oldPolicy = $env:PSExecutionPolicyPreference
+    # The GitHub Windows host uses UTF-8 with a preamble. The first Yes must reach the worker intact.
+    $oldInputEncoding = [Console]::InputEncoding
+    [Console]::InputEncoding = [Text.UTF8Encoding]::new($true)
     if ($TestApprovedPublisher) {
         $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
         $store.Open('ReadWrite')
@@ -152,6 +155,7 @@ try {
     Check ($sample.Snapshot.Service.State -eq 'OK') 'Live Windows service probe'
     Check (Test-Path -LiteralPath (Join-Path $dir '001-healthy.txt')) 'Readable findings'
 } finally {
+    [Console]::InputEncoding = $oldInputEncoding
     $env:PSExecutionPolicyPreference = $oldPolicy
     if ($store) {
         try { foreach ($cert in $added) { $store.Remove($cert) } } finally { $store.Close() }
