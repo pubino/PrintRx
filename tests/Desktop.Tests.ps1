@@ -102,7 +102,10 @@ try {
         $decline = [Func[string,bool]]{ param($q) $questions.Add($q); return $false }
         $cancelled = $false
         try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline)) }
-        catch { $cancelled = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [OperationCanceledException]) { throw }
+            $cancelled = $true
+        }
         Check ($cancelled -and $questions.Count -eq 1 -and $questions[0] -like 'policy *') 'Restricted policy uses a GUI confirmation'
         Check (!(Test-Path -LiteralPath $dir)) 'Cancel leaves no case and performs no repair'
         $questions.Clear()
@@ -110,8 +113,11 @@ try {
         if ($added.Count) {
             $cancelled = $false
             try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $approvePolicy)) }
-            catch { $cancelled = $_.Exception.GetBaseException() -is [OperationCanceledException] }
-            Check ($cancelled -and $questions[-1] -like 'publisher *' -and !(Test-Path $dir)) 'Declining publisher trust stops before capture'
+            catch {
+                if ($_.Exception.GetBaseException() -isnot [OperationCanceledException]) { throw }
+                $cancelled = $true
+            }
+            Check ($cancelled -and $questions[-1] -like 'publisher *' -and !(Test-Path $dir)) "Declining publisher trust stops before capture (cancelled=$cancelled, prompts=$($questions -join ', '), case=$(Test-Path $dir))"
             $questions.Clear()
         }
         $allowKnown = [Func[string,bool]]{
