@@ -358,6 +358,8 @@ namespace Printenician
             Combo("TestOutcome").SelectedIndex = 0;
             var grid = Find<DataGrid>("TraceSteps");
             grid.ItemsSource = trace.Steps;
+            var pipeline = Find<ItemsControl>("TracePipeline");
+            pipeline.ItemsSource = trace.Pipeline();
             Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
             var finding = Find<TextBlock>("TraceFinding");
             finding.Text = "Watching the test job…";
@@ -367,6 +369,7 @@ namespace Printenician
                 {
                     await Task.Run(() => JobTrace.RunWorker(printer, output, step => Window.Dispatcher.Invoke(new Action(delegate {
                         trace.Steps.Add(step);
+                        pipeline.ItemsSource = trace.Pipeline();
                         grid.ScrollIntoView(step);
                     }))));
                 }

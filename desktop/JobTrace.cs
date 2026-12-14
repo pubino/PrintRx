@@ -33,6 +33,13 @@ namespace Printenician
         internal JobTrace(string printer, string mode)
         { QueueKey = PrinterReading.Key(printer); StartedUtc = DateTime.UtcNow.ToString("o"); Mode = mode; }
 
+        internal TraceStep[] Pipeline()
+        {
+            var stages = new[] { "Spooler", "Printer driver", "Submission", "Page rendering", "Spool submission", "Queue", "Print processor", "Port handoff" };
+            return stages.Select(stage => Steps.LastOrDefault(step => step.Stage == stage) ??
+                new TraceStep(StartedUtc, stage, "Unobserved", "No observation for this stage.")).ToArray();
+        }
+
         internal string Finding()
         {
             var problem = Steps.LastOrDefault(s => s.State == "Failed" || s.State == "Error");

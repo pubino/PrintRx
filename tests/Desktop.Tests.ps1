@@ -193,10 +193,12 @@ try {
     # Use a nonexistent queue so the test never sends to the runner's default printer.
     $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null))
     Wait-Panel { $testTask.IsCompleted }
-    $testTask.GetAwaiter().GetResult()
+    $null = $testTask.GetAwaiter().GetResult()
     $steps = $window.FindName('TraceSteps').Items
     Check ($steps.Count -gt 1 -and $steps[$steps.Count-1].State -eq 'Failed') 'Failed test page preserves the exact stage'
     Check ($window.FindName('TraceFinding').Text -like 'Printer driver:*' -and $window.FindName('SaveTrace').IsEnabled) 'Invalid printer yields an exportable driver-stage diagnosis'
+    $pipeline = $window.FindName('TracePipeline').Items
+    Check ($pipeline.Count -eq 8 -and $pipeline[1].State -eq 'Failed' -and $pipeline[7].State -eq 'Unobserved') 'Pipeline separates a failed driver from unobserved downstream stages'
     $trace = [Printenician.Desktop].GetField('trace',$instanceFlags).GetValue($panelUi)
     $window.FindName('TestOutcome').SelectedIndex = 3
     $tracePath = [IO.Path]::GetTempFileName()

@@ -53,8 +53,14 @@ namespace Printenician
 
         internal static void Worker()
         {
-            string printer = Decode(Console.ReadLine());
-            string output = Decode(Console.ReadLine());
+            string printer, output;
+            // The launching Windows host can send a UTF-8 or UTF-16 preamble.
+            using (var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8, true))
+            {
+                try { printer = Decode(input.ReadLine()); output = Decode(input.ReadLine()); }
+                catch (FormatException) { Environment.ExitCode = 2; return; }
+                catch (ArgumentNullException) { Environment.ExitCode = 2; return; }
+            }
             if (string.IsNullOrWhiteSpace(printer)) return;
             var test = new TestPage(printer, output.Length == 0 ? null : output);
             try { test.Run(); }

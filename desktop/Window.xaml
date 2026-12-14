@@ -69,6 +69,24 @@
      <Button x:Name="SendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
      <StackPanel x:Name="TraceResults" Visibility="Collapsed">
       <TextBlock x:Name="TraceCaption" FontWeight="SemiBold" Margin="0,2,0,6"/>
+      <ItemsControl x:Name="TracePipeline" Margin="0,1,0,8" AutomationProperties.Name="Print pipeline stages">
+       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <Border Margin="0,0,5,4" Padding="6,3" Background="#EDF2F2" CornerRadius="3" ToolTip="{Binding Evidence}">
+         <StackPanel>
+          <TextBlock Text="{Binding Stage}" FontSize="12" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding State}" FontSize="12"><TextBlock.Style><Style TargetType="TextBlock">
+           <Setter Property="Foreground" Value="#485F65"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding State}" Value="Observed"><Setter Property="Foreground" Value="#11644E"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Blocked"><Setter Property="Foreground" Value="#994000"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Failed"><Setter Property="Foreground" Value="#A12428"/></DataTrigger>
+            <DataTrigger Binding="{Binding State}" Value="Error"><Setter Property="Foreground" Value="#A12428"/></DataTrigger>
+           </Style.Triggers></Style></TextBlock.Style></TextBlock>
+         </StackPanel>
+        </Border>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
       <DataGrid x:Name="TraceSteps" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
        HeadersVisibility="Column" MaxHeight="250" GridLinesVisibility="Horizontal" AlternatingRowBackground="#F3F7F7" AutomationProperties.Name="Print job timeline">
        <DataGrid.Columns>
