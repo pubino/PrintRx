@@ -5,13 +5,14 @@ set "PRINTDR_PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PRINTDR_PS=%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
 "%PRINTDR_PS%" -NoLogo -NoProfile -Command ^
  "$ErrorActionPreference = 'Stop'; try {" ^
- "$tech = $env:PRINTDR_MODE -eq 'Technician';" ^
+ "$capture = $env:PRINTDR_MODE -eq 'Capture'; $tech = $capture -or $env:PRINTDR_MODE -eq 'Technician';" ^
  "$staff = $env:PRINTDR_STAFF_DIR; $root = Split-Path ($staff.TrimEnd('\'));" ^
  "$entry = Join-Path $staff 'PrinterHelp.ps1'; $files = @($entry);" ^
  "if ($tech) {" ^
  "    $entry = Join-Path $root 'technician\Technician.ps1';" ^
  "    $files += @($entry, (Join-Path $root 'technician\Probe.ps1'), (Join-Path $root 'Configure-PrintRepair.ps1'));" ^
  "};" ^
+ "if ($capture) { $entry = Join-Path $root 'desktop\Capture.ps1'; $files += $entry };" ^
  "$policy = Get-ExecutionPolicy; $env:PRINTDR_INITIAL_POLICY = [string]$policy;" ^
  "$scopes = @(Get-ExecutionPolicy -List);" ^
  "$env:PRINTDR_INITIAL_SCOPES = ($scopes | ForEach-Object { [string]$_.Scope + '=' + [string]$_.ExecutionPolicy }) -join ', ';" ^
@@ -51,5 +52,6 @@ if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PRI
 set "PRINTDR_RESULT=%errorlevel%"
 if not "%PRINTDR_RESULT%"=="0" echo Printer Help did not complete. Review the message above.
 if "%PRINTDR_MODE%"=="Technician" if "%PRINTDR_RESULT%"=="1" echo For built-in checks without PowerShell, open Native Printer Checks.cmd in the technician folder.
+if "%PRINTDR_MODE%"=="Capture" if "%PRINTDR_RESULT%"=="0" exit /b 0
 pause
 exit /b %PRINTDR_RESULT%
