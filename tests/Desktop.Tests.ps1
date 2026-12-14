@@ -61,10 +61,6 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
             Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like 'Print Job History: *') 'Diagnostic fields have stable labels and values'
-            $logLabel = $window.FindName('PrintLog')
-            $logButton = $window.FindName('ChangePrintLog')
-            $offset = $logButton.TranslatePoint([Windows.Point]::new(0,0),$logLabel)
-            Check ($offset.X -ge $logLabel.ActualWidth -and $offset.X -le ($logLabel.ActualWidth + 12) -and [math]::Abs($offset.Y + ($logButton.ActualHeight - $logLabel.ActualHeight)/2) -le 2) 'Print history action sits immediately beside its label'
             Check ($window.FindName('Advanced').Content -ceq 'Console') 'Compact console label'
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
@@ -163,12 +159,22 @@ try {
             $change = $window.FindName('ChangePrintLog')
             $label = if ($expected) { 'Enable print log' } else { 'Disable print log' }
             Check ($change.Content -ceq $label) 'Log action names its desired state'
+            # Both captions must stay in the action column as the window width changes.
+            $window.Width = if ($expected) { $window.MinWidth } else { 820 }
+            $window.UpdateLayout()
+            $refresh = $window.FindName('Refresh')
+            $position = $change.TranslatePoint([Windows.Point]::new(0,0),$refresh)
+            Check ([math]::Abs($position.X) -le 1 -and [math]::Abs($position.X + $change.ActualWidth - $refresh.ActualWidth) -le 1 -and $position.Y -ge $refresh.ActualHeight) "$label aligns below Refresh status"
+            $logLabel = $window.FindName('PrintLog')
+            $center = $change.TranslatePoint([Windows.Point]::new(0,$change.ActualHeight/2),$logLabel)
+            Check ([math]::Abs($center.Y - $logLabel.ActualHeight/2) -le 2) "$label shares the Print Job History row"
             $change.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Wait-Panel { $change.IsEnabled }
             Check ((Get-WinEvent -ListLog $channel).IsEnabled -eq $expected) 'Windows retained the requested setting'
             $state = if ($expected) { 'Enabled' } else { 'Disabled' }
             Check ($window.FindName('PrintLog').Text -clike "*: $state") 'Diagnostics reads back the saved channel state'
         }
+        $window.Width = 740
         $window.FindName('Role').RaiseEvent([Windows.RoutedEventArgs]::new($click))
         $change.RaiseEvent([Windows.RoutedEventArgs]::new($click))
         Check ((Get-WinEvent -ListLog $channel).IsEnabled -eq $original) 'Even a programmatic preview click cannot change logging'

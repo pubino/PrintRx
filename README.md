@@ -41,4 +41,5 @@ Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diag
 
 - [Set up staff restart access, handle policy prompts, or remove the pilot](docs/operations.md)
 - [Interpret findings and select the next test](docs/diagnostics.md)
+- [Compare GUI and CLI features by role](docs/interface-parity.md)
 - [Build and test from source](docs/development.md)

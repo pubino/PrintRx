@@ -33,16 +33,16 @@
     <Button x:Name="Repair" Content="Restart printing"/></WrapPanel>
    <TextBlock x:Name="StaffHint" Margin="0,6,0,12" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
     <Separator Margin="0,8,0,14"/>
-    <DockPanel Margin="0,0,0,6">
-     <Button x:Name="Refresh" Content="Refresh status" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"/>
+    <Grid Margin="0,0,0,12">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    </DockPanel>
-    <TextBlock x:Name="Service" Foreground="#405D63"/>
-    <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
-     <TextBlock x:Name="PrintLog" Foreground="#405D63" VerticalAlignment="Center"/>
-     <Button x:Name="ChangePrintLog" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False"
+     <Button x:Name="Refresh" Grid.Column="1" Content="Refresh status" Margin="8,0,0,0"/>
+     <TextBlock x:Name="Service" Grid.Row="1" Margin="0,6,0,0" Foreground="#405D63"/>
+     <TextBlock x:Name="PrintLog" Grid.Row="2" Margin="0,2,0,0" Foreground="#405D63" VerticalAlignment="Center"/>
+     <Button x:Name="ChangePrintLog" Grid.Row="2" Grid.Column="1" Margin="8,2,0,0" Visibility="Collapsed" IsEnabled="False"
        ToolTip="Change print-job logging for this PC, including after a restart."/>
-    </StackPanel>
+    </Grid>
    <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
     <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
     <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
