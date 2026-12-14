@@ -35,10 +35,10 @@ if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PRI
  "};" ^
  "foreach ($file in $files) {" ^
  "    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw ('Missing kit file: ' + $file) };" ^
- "    if ($policy -notin 'AllSigned','RemoteSigned') { continue };" ^
+ "    if ($policy -notin 'AllSigned','RemoteSigned','Unrestricted') { continue };" ^
  "    $zone = @(Get-Content -LiteralPath $file -Stream Zone.Identifier -ErrorAction SilentlyContinue);" ^
  "    $remote = [bool]($zone -match '^ZoneId=[34]$');" ^
- "    if ($policy -eq 'RemoteSigned' -and !$remote) { continue };" ^
+ "    if ($policy -ne 'AllSigned' -and !$remote) { continue };" ^
  "    $sig = (Get-AuthenticodeSignature -LiteralPath $file).Status;" ^
  "    if ($sig -eq 'Valid') { continue };" ^
  "    if ($policy -eq 'AllSigned' -or $sig -ne 'NotSigned') { throw ('An approved publisher signature is required for ' + $file) };" ^

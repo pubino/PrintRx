@@ -16,7 +16,7 @@ Staff GUI actions use Windows directly. For technician operations, check the sep
 | Prompt or restriction | Action |
 | --- | --- |
 | Local Restricted policy | Review the offered process-only policy change. It ends when that console closes. |
-| Downloaded unsigned script under unmanaged RemoteSigned | Review the named file and source before typing **UNBLOCK**. The mark is removed from that extracted file. The GUI extracts a fresh kit for each technician session. |
+| Downloaded unsigned script under unmanaged RemoteSigned or Unrestricted | Review the named file and source before typing **UNBLOCK**. The mark is removed from that extracted file. The GUI extracts a fresh kit for each technician session. |
 | Managed Restricted, required publisher signature, or application control | Ask endpoint IT to approve or sign the distribution under departmental policy. For an approved source kit, launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
 To use the console independently, extract the [tagged source ZIP](https://github.com/pubino/printenician/archive/refs/tags/v0.1.0.zip) to a local IT-controlled folder. Run **Printer Technician.cmd** as administrator. For the non-elevated console, keep the **staff** folder together and open **Printer Help.cmd**. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
