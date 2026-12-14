@@ -208,6 +208,17 @@ try {
         $savedTrace = $raw | ConvertFrom-Json
         Check ($raw -notlike '*missing-synthetic-printer*' -and $savedTrace.Steps.Count -eq $steps.Count -and $savedTrace.QueueKey -and $savedTrace.PhysicalResult -eq 'No page observed') 'Trace exports observations and the separate operator result using a queue key'
     } finally { Remove-Item -LiteralPath $tracePath }
+    # A later inconclusive poll must not erase a recorded pause. A driver timeout
+    # belongs to the pending stage, even if Windows never returned an error code.
+    $stepCtor = [Printenician.TraceStep].GetConstructors($instanceFlags)[0]
+    $record = $trace.GetType().GetMethod('Record',$instanceFlags)
+    foreach ($row in @(@('Queue','Blocked','Paused'),@('Queue','Unverified','Job lookup unavailable'),
+                       @('Port handoff','Checking','Checking port'),@('Trace worker','Timed out','Check the queue'))) {
+        $item = $stepCtor.Invoke(@([DateTime]::UtcNow.ToString('o'),$row[0],$row[1],$row[2]))
+        $record.Invoke($trace,@($item))
+    }
+    $stages = $trace.GetType().GetMethod('Pipeline',$instanceFlags).Invoke($trace,@())
+    Check ($stages[5].State -eq 'Blocked' -and $stages[7].State -eq 'Timed out') 'Pipeline preserves job blockers and attributes timeouts to the pending stage'
     $window.FindName('TracePanel').IsExpanded = $false
     $panel = $window.FindName('Comparison')
     $panel.IsExpanded = $true

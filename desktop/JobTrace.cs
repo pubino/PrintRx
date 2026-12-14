@@ -36,13 +36,29 @@ namespace Printenician
         internal TraceStep[] Pipeline()
         {
             var stages = new[] { "Spooler", "Printer driver", "Submission", "Page rendering", "Spool submission", "Queue", "Print processor", "Port handoff" };
-            return stages.Select(stage => Steps.LastOrDefault(step => step.Stage == stage) ??
-                new TraceStep(StartedUtc, stage, "Unobserved", "No observation for this stage.")).ToArray();
+            return stages.Select(stage => {
+                var readings = Steps.Where(step => step.Stage == stage).ToList();
+                return readings.LastOrDefault(step => step.State == "Failed" || step.State == "Error" || step.State == "Timed out") ??
+                    readings.LastOrDefault(step => step.State == "Blocked") ??
+                    readings.LastOrDefault(step => step.State == "Observed") ??
+                    readings.LastOrDefault() ?? new TraceStep(StartedUtc, stage, "Unobserved", "No observation for this stage.");
+            }).ToArray();
+        }
+
+        internal void Record(TraceStep step)
+        {
+            if (step.Stage == "Trace worker" && step.State == "Timed out")
+            {
+                var last = Steps.LastOrDefault();
+                if (last != null && last.State == "Checking")
+                    step = new TraceStep(step.Utc, last.Stage, step.State, step.Evidence);
+            }
+            Steps.Add(step);
         }
 
         internal string Finding()
         {
-            var problem = Steps.LastOrDefault(s => s.State == "Failed" || s.State == "Error");
+            var problem = Steps.LastOrDefault(s => s.State == "Failed" || s.State == "Error" || s.State == "Timed out");
             if (problem != null) return problem.Stage + ": " + problem.Evidence;
             if (Steps.Any(s => s.Stage == "Port handoff" && s.State == "Observed"))
                 return "Windows reported port handoff. Check for the test page at the selected printer.";

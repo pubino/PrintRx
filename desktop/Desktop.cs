@@ -368,7 +368,7 @@ namespace Printenician
                 try
                 {
                     await Task.Run(() => JobTrace.RunWorker(printer, output, step => Window.Dispatcher.Invoke(new Action(delegate {
-                        trace.Steps.Add(step);
+                        trace.Record(step);
                         pipeline.ItemsSource = trace.Pipeline();
                         grid.ScrollIntoView(step);
                     }))));
