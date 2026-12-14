@@ -21,21 +21,25 @@
  </Window.Resources>
  <DockPanel Background="#F6F8F8">
   <Border DockPanel.Dock="Top" Background="#12393D" Padding="28,19">
-   <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="Role" Foreground="#C6E1DF" VerticalAlignment="Center"/>
+   <DockPanel><Button DockPanel.Dock="Right" x:Name="Role" Foreground="White" Background="#215458" BorderBrush="#78A4A6"
+     Margin="0" Padding="12,4" MinHeight="30" VerticalAlignment="Center"/>
     <StackPanel Orientation="Horizontal">
      <TextBlock Text="Printenician" FontSize="23" FontWeight="SemiBold" Foreground="White"/>
      <TextBlock x:Name="AppVersion" Margin="9,0,0,0" VerticalAlignment="Center" Foreground="#C6E1DF"/>
     </StackPanel></DockPanel>
   </Border>
   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="28,22">
-   <TextBlock Text="Printer help" FontSize="28" FontWeight="SemiBold"/>
-   <TextBlock x:Name="Service" Margin="0,5,0,14" Foreground="#405D63"/>
    <WrapPanel><Button x:Name="Settings" Content="Open printers" Background="#176468" Foreground="White"/>
     <Button x:Name="Repair" Content="Restart printing"/></WrapPanel>
    <TextBlock x:Name="StaffHint" Margin="0,6,0,12" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
    <StackPanel x:Name="Workbench" Visibility="Collapsed">
     <Separator Margin="0,8,0,14"/>
-    <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,10"/>
+    <DockPanel Margin="0,0,0,6">
+     <Button x:Name="Refresh" Content="Refresh status" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"/>
+     <TextBlock Text="Diagnostics" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="Service" Foreground="#405D63"/>
+    <TextBlock x:Name="PrintLog" Foreground="#405D63" Margin="0,2,0,12"/>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="145"/></Grid.ColumnDefinitions>
      <StackPanel Margin="0,0,12,0"><Label Target="{Binding ElementName=Queue}" Padding="0" Content="_Printer"/><ComboBox x:Name="Queue" AutomationProperties.Name="Printer"/></StackPanel>
      <StackPanel Grid.Column="1"><Label Target="{Binding ElementName=Paper}" Padding="0" Content="_Expected paper"/><ComboBox x:Name="Paper" AutomationProperties.Name="Expected paper"/></StackPanel>
@@ -68,7 +72,11 @@
        <ComboBox x:Name="IncidentCapture" AutomationProperties.Name="Post-incident capture" FontWeight="Normal"/>
       </StackPanel>
      </Grid>
-     <Button x:Name="Compare" Content="Compare captures" Background="#176468" Foreground="White" HorizontalAlignment="Left" IsEnabled="False"/>
+     <WrapPanel>
+      <Button x:Name="Compare" Content="Compare captures" Background="#176468" Foreground="White" IsEnabled="False"/>
+      <Button x:Name="ExportComparison" Content="Export comparison…" IsEnabled="False"/>
+      <Button x:Name="ClearComparison" Content="Clear comparison" IsEnabled="False"/>
+     </WrapPanel>
      <TextBlock x:Name="CompareStatus" AutomationProperties.LiveSetting="Polite" Margin="0,2,0,8"/>
      <DataGrid x:Name="CompareRows" Visibility="Collapsed" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
        CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="250" FontWeight="Normal"

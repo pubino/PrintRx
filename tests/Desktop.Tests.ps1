@@ -47,11 +47,37 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('Repair').IsEnabled) 'Restart action availability'
         $role = if ($admin) { 'technician' } else { 'staff' }
         Save-View $window (Join-Path $root "build\$role.png")
+        Check ($window.FindName('Service').IsVisible -eq $admin -and $window.FindName('PrintLog').IsVisible -eq $admin) 'Only Diagnostics displays system status'
         if ($admin) {
+            Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like '*Operational log): *') 'Diagnostic fields have stable labels and values'
+            $switch = $window.FindName('Role')
+            $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
+            $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
+            $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
             Check (!$window.FindName('Followup').IsVisible) 'Follow-up actions require saved evidence'
             Check ($window.FindName('Queue').Items.Count -gt 0) 'Missing-printer capture option'
         }
     } finally { $window.Close() }
+}
+# Exercise the staff button without putting an interactive Windows consent prompt on a CI runner.
+$ctor = [Printenician.Desktop].GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0]
+foreach ($cancel in $false,$true) {
+    $observed = [Collections.Generic.List[Diagnostics.ProcessStartInfo]]::new()
+    $launch = [Action[Diagnostics.ProcessStartInfo]]{
+        param($request)
+        $observed.Add($request)
+        if ($cancel) { throw [ComponentModel.Win32Exception]::new(1223) }
+    }
+    $ui = $ctor.Invoke(@($false,$false,$launch))
+    $window = $ui.Window
+    $window.Show()
+    try {
+        $window.FindName('Role').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Check ($observed.Count -eq 1 -and $observed[0].Verb -eq 'runas' -and $observed[0].UseShellExecute -and $observed[0].FileName -eq $assembly.Location) 'Staff requests Windows elevation for this executable'
+        Check ($window.IsVisible -eq $cancel) 'Staff closes only after a successful launch'
+    } finally { if ($window.IsVisible) { $window.Close() } }
 }
 # Drive the rendered panel through the same selectors and button used on an endpoint.
 function Wait-Panel($predicate) {
@@ -95,6 +121,10 @@ try {
     Check ($window.FindName('CompareStatus').Text -like '*2026-12-14 12:34:56 UTC*') 'Report identifies the time of the selected captures'
     $window.UpdateLayout()
     Save-View $window (Join-Path $root 'build\comparison.png')
+    Check $window.FindName('ExportComparison').IsEnabled 'Displayed results enable export'
+    $window.FindName('ClearComparison').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Check ($left.SelectedIndex -eq -1 -and $right.SelectedIndex -eq -1 -and !$grid.IsVisible -and !$action.IsEnabled -and !$window.FindName('ExportComparison').IsEnabled) 'Clear resets both selections and discards the exportable results'
+    $left.SelectedItem = @($left.Items | Where-Object { $_.ToString().EndsWith($ids[0].Substring(0,8)) })[0]
     $right.SelectedItem = $left.SelectedItem
     Check (!$grid.IsVisible) 'Changing a source clears stale findings'
     $action.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))

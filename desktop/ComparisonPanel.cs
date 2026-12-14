@@ -23,6 +23,8 @@ namespace Printenician
         readonly DataGrid grid;
         readonly StackPanel body;
         bool loading;
+        CaseComparison displayed;
+        internal bool IsBusy { get { return loading; } }
 
         internal ComparisonPanel(Window window)
         {
@@ -39,6 +41,13 @@ namespace Printenician
             Find<Button>("OpenBaseline").Click += async delegate { await Browse(left); };
             Find<Button>("OpenIncident").Click += async delegate { await Browse(right); };
             compare.Click += async delegate { await Compare(); };
+            Find<Button>("ClearComparison").Click += delegate {
+                left.SelectedIndex = right.SelectedIndex = -1;
+                Clear();
+                status.Text = "Comparison cleared. Choose two cases to compare.";
+                left.Focus();
+            };
+            Find<Button>("ExportComparison").Click += delegate { Export(); };
             var panel = Find<Expander>("Comparison");
             panel.Visibility = Visibility.Visible;
             panel.Expanded += async delegate { await Refresh(); };
@@ -48,6 +57,9 @@ namespace Printenician
 
         void Clear()
         {
+            displayed = null;
+            Find<Button>("ExportComparison").IsEnabled = false;
+            Find<Button>("ClearComparison").IsEnabled = left.SelectedItem != null || right.SelectedItem != null;
             grid.ItemsSource = null;
             grid.Visibility = Visibility.Collapsed;
             status.Text = "";
@@ -69,7 +81,7 @@ namespace Printenician
             body.IsEnabled = false;
             status.Text = message;
             try { await work(); }
-            catch (Exception ex) { grid.ItemsSource = null; grid.Visibility = Visibility.Collapsed; status.Text = ex.GetBaseException().Message; }
+            catch (Exception ex) { Clear(); status.Text = ex.GetBaseException().Message; }
             finally { body.IsEnabled = true; loading = false; }
         }
 
@@ -129,12 +141,24 @@ namespace Printenician
             });
         }
 
+        void Export()
+        {
+            if (displayed == null) return;
+            var dialog = new SaveFileDialog { Title = "Export comparison results", Filter = "Comparison report (*.json)|*.json",
+                FileName = "Printenician-comparison.json", DefaultExt = ".json" };
+            if (dialog.ShowDialog(window) != true) return;
+            try { displayed.Export(dialog.FileName); status.Text = "Comparison exported to " + dialog.FileName + Environment.NewLine + displayed.CaptureTimes; }
+            catch (Exception ex) { status.Text = ex.GetBaseException().Message; }
+        }
+
         async Task Compare()
         {
             var baseline = (SavedCase)left.SelectedItem; var incident = (SavedCase)right.SelectedItem;
             string a = (string)before.SelectedItem, b = (string)after.SelectedItem;
             await Run("Comparing captures…", async delegate {
                 var result = await Task.Run(() => CaseComparison.Compare(baseline, a, incident, b));
+                displayed = result;
+                Find<Button>("ExportComparison").IsEnabled = true;
                 var rows = result.Rows;
                 grid.ItemsSource = rows;
                 grid.Visibility = Visibility.Visible;
