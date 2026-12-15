@@ -26,6 +26,11 @@ function Run($line, $inputText = '') {
 try {
     $r = Run '--cli version'
     Check ($r.Code -eq 0 -and $r.Text.Trim() -eq [Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3)) 'CLI version comes from the shipped EXE'
+    # An elevated account is not a reliable source for the staff member's identity.
+    $r = Run '--cli sid'
+    Check ($r.Code -eq 1 -and !$r.Text -and $r.Error -like '*normally as the staff member*') 'Elevated CLI refuses to provide a staff SID'
+    $r = Run '--console staff' ("U`r`n`r`n")
+    Check ($r.Text -notmatch 'S-1-\d' -and $r.Error -like '*normally as the staff member*') 'Staff preview does not return an administrator SID'
     $file = Join-Path $dir 'status.json'
     $r = Run ('--cli status --out "' + $file + '"')
     $report = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
