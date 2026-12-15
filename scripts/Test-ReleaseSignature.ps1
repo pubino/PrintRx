@@ -22,6 +22,7 @@ if (!$EmbeddedOnly) { Assert-SignedByPublisher $exe }
 $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe)
 $expected = @('kit/Configure-PrintRepair.ps1','kit/desktop/Capture.ps1','kit/staff/PrinterHelp.ps1',
     'kit/technician/Probe.ps1','kit/technician/Technician.ps1')
+if ($assembly.GetName().Version -ge [version]'0.2.5.0') { $expected += 'kit/technician/DriverTrial.ps1' }
 $actual = @($assembly.GetManifestResourceNames() | Where-Object { $_ -like '*.ps1' })
 if (Compare-Object $expected $actual -CaseSensitive) { throw 'Unexpected embedded PowerShell file set' }
 

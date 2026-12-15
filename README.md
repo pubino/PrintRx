@@ -24,10 +24,11 @@ Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics al
 
 Select **Open printers** to inspect the queue in Windows. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
 
-**IT:** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Select the printer, expected paper size and when the fault first appeared.
+**IT (QA build):** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Select the printer, expected paper size and when the fault first appeared.
 
 | Goal | What to do |
 | --- | --- |
+| Compare installed drivers on the same queue | In **Driver A/B test**, choose **Read drivers**. Save a test trace with A, switch to a compatible B, repeat the test, then **Restore A and defaults…**. [Driver trial steps](docs/operations.md#test-two-installed-drivers) |
 | Record a working baseline | Choose **Capture healthy baseline**. Print one page from the staff member’s usual app. Select the physical result, choose **Capture again**, then **Export case ZIP**. |
 | Diagnose an incident | Choose **Capture incident** before reconnecting, rebooting, or removing the printer. If the queue is missing, select **Whole PC / missing printer**. When it returns, select **Attach reappearing printer…** in the same case. |
 | Trace a test page as a technician | Select the printer, expand **Test page and job trace**, and choose **Send test page**. Read the timeline, record **Observed output**, and choose **Save job trace…** for the ticket. |
@@ -41,5 +42,5 @@ Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diag
 
 - [Set up staff restart access, handle policy prompts, or remove the pilot](docs/operations.md)
 - [Interpret findings and select the next test](docs/diagnostics.md)
-- [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.4 QA)](docs/interface-parity.md)
+- [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.5 QA)](docs/interface-parity.md)
 - [Build and test from source](docs/development.md)

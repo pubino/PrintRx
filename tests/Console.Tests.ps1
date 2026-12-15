@@ -37,6 +37,9 @@ try {
     $r = Run '--console staff' ("L`r`nR`r`ny`r`n`r`n")
     Check ($r.Text -match 'Staff preview' -and $r.Text -match 'restart simulated' -and $r.Error -match 'requires Technician') 'Elevated staff preview denies technician commands and simulates restart'
 
+    $r = Run '--console staff' ("A`r`n`r`n")
+    Check ($r.Error -match 'requires Technician' -and $r.Text -notmatch 'Alternative driver B') 'Staff preview rejects the driver menu before reading a queue'
+
     # An invalid case selection should allow another answer without dropping the session.
     $r = Run '--console technician' ("L`r`n9`r`n`r`n`r`n")
     Check ($r.Code -eq 0 -and $r.Text -match 'Choose a listed number' -and !$r.Error) 'Recover from an invalid selection without changing the log'

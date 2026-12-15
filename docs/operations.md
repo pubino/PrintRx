@@ -22,6 +22,17 @@ Staff GUI actions use Windows directly. Technician captures and restarts show co
 
 To use the console independently, extract the **Source code (zip)** for your version from the [releases page](https://github.com/pubino/printenician/releases) to a local IT-controlled folder. The source launchers **Printer Technician.cmd** and **staff/Printer Help.cmd** use the EXE alongside the kit or in its `build` folder. A full checkout builds the EXE on first use and requires write access to `build`. For a staff-only pilot, place the EXE beside **Printer Help.cmd**. A stripped script-only kit retains its original recovery menu. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
+## Test two installed drivers
+
+1. In Technician mode, select the affected local queue. Use **Send test page**, record the physical result, and save the trace as `driver-A.json`. If paper size matters, also capture a baseline.
+2. Open **Driver A/B test → Read drivers**. Choose a compatible alternative already registered on this PC, then **Switch to B…** and confirm. Schedule a quiet period: the change affects everyone using the queue. Queued jobs block a switch or restore.
+3. Send the same test page or repeat the same application print. Check the output and paper size. Save the second trace as `driver-B.json`. Each trace records the driver observed before submission. **Capture again** records queue driver, version and paper evidence in the case.
+4. Select **Restore A and defaults…**. Printenician rebinds the saved driver, reapplies its queue print ticket and checks the reported paper size. Check one page from the staff application to verify its own preferences.
+
+Closing the app leaves the selected driver active. To resume, select the same queue and **Read drivers** again. The original driver and ticket are saved before the first change, under the system profile’s `AppData\Local\Printenician\DriverTrials`. If Windows reports a partial change, read the current state and retry **Restore A and defaults…**. If the queue’s port or driver was changed independently, inspect it in Print Management first.
+
+The picker lists installed driver names for the PC’s architecture. Two releases registered under the same driver name need separate package-level testing. [Microsoft’s queue driver settings](https://learn.microsoft.com/en-us/powershell/module/printmanagement/set-printer) · [Windows queue print tickets](https://learn.microsoft.com/en-us/powershell/module/printmanagement/set-printconfiguration)
+
 ## Remove or deploy
 
 For removal, use **Technician tools → Remove staff restart…** or console option **3**, review the preview and confirm. Close the app and delete the executable. Review saved cases separately under the collecting account’s profile. Keep any ticket evidence required by local retention policy.

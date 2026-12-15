@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.4.0")]
+[assembly: AssemblyVersion("0.2.5.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -65,6 +65,7 @@ namespace Printenician
         JobTrace trace;
         readonly Action<ProcessStartInfo> launchElevated;
         bool busy;
+        DriverTrial drivers;
         PrintCase current = new PrintCase();
         string kit;
         internal static readonly string[] OnsetCodes = { "Unknown", "WakeOrDock", "DuringPrinting" };
@@ -113,7 +114,11 @@ namespace Printenician
                 trace.PhysicalResult = (string)Combo("TestOutcome").SelectedItem;
                 ShowTraceGuidance();
             };
-            Combo("Queue").SelectionChanged += delegate { UpdateTraceControls(); };
+            Combo("Queue").SelectionChanged += delegate { ResetDriverPanel(); UpdateTraceControls(); };
+            Combo("DriverB").SelectionChanged += delegate { UpdateDriverControls(); };
+            Button("ReadDrivers").Click += async delegate { await DriverOperation(false); };
+            Button("SwitchDriver").Click += async delegate { if (drivers != null && !drivers.Active) await DriverOperation(true); };
+            Button("RestoreDriver").Click += async delegate { if (drivers != null && drivers.Active) await DriverOperation(true); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
             Combo("Onset").ItemsSource = new[] { "Unknown", "After wake or docking", "During printing" };
@@ -206,6 +211,7 @@ namespace Printenician
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            ResetDriverPanel();
             Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
             var tracePanel = Find<Expander>("TracePanel");
             tracePanel.Visibility = technician ? Visibility.Visible : Visibility.Collapsed;
@@ -362,6 +368,7 @@ namespace Printenician
 
         void UpdateTraceControls()
         {
+            UpdateDriverControls();
             string printer = TestDestination();
             Find<TextBlock>("TraceTarget").Text = printer != null ? "Send one test page to " + printer + "." :
                 technician ? "Select a printer above to send a test page." : "Refresh status and select the affected printer above.";
@@ -369,6 +376,61 @@ namespace Printenician
             Button("StaffSendTest").IsEnabled = !technician && !busy && printer != null;
             Combo("StaffOutcome").IsEnabled = !technician && !busy && trace != null;
             Button("SaveTrace").IsEnabled = Combo("TestOutcome").IsEnabled = technician && !busy && trace != null;
+        }
+
+        void ResetDriverPanel()
+        {
+            drivers = null;
+            Combo("DriverB").ItemsSource = null;
+            Find<TextBlock>("DriverStatus").Text = "Select a printer and read its installed drivers.";
+            UpdateDriverControls();
+        }
+
+        void UpdateDriverControls()
+        {
+            bool selected = technician && TestDestination() != null;
+            bool ready = selected && drivers != null && drivers.Printer == TestDestination();
+            bool choose = ready && !drivers.Active && drivers.Candidates.Length > 0;
+            Button("ReadDrivers").IsEnabled = selected && !busy;
+            Combo("DriverB").Visibility = Find<Label>("DriverBLabel").Visibility = Button("SwitchDriver").Visibility = choose ? Visibility.Visible : Visibility.Collapsed;
+            Combo("DriverB").IsEnabled = choose && !busy;
+            Button("SwitchDriver").IsEnabled = choose && !busy && Combo("DriverB").SelectedIndex >= 0;
+            Button("RestoreDriver").Visibility = ready && drivers.Active ? Visibility.Visible : Visibility.Collapsed;
+            Button("RestoreDriver").IsEnabled = ready && drivers.Active && !busy;
+        }
+
+        async Task DriverOperation(bool change)
+        {
+            string printer = TestDestination();
+            if (!technician || !elevated || busy || printer == null) return;
+            DriverTrial saved = drivers;
+            string target = Combo("DriverB").SelectedItem as string;
+            if (change && (saved == null || saved.Printer != printer || (!saved.Active && target == null))) return;
+            if (change && MessageBox.Show(Window, saved.Confirmation(target), "Driver A/B test",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            var label = Find<TextBlock>("DriverStatus");
+            label.Text = change ? "Updating the selected queue…" : "Reading installed drivers…";
+            await RunBusy(label.Text, async delegate {
+                try
+                {
+                    Func<string,bool> policy = question => Window.Dispatcher.Invoke(() => ConfirmCapture(question));
+                    var result = await Task.Run(delegate {
+                        string root = GetKit();
+                        return change ? saved.Change(root, target, policy) : DriverTrial.Read(root, printer, policy);
+                    });
+                    drivers = result;
+                    Combo("DriverB").ItemsSource = result.Candidates;
+                    Combo("DriverB").SelectedIndex = -1;
+                    label.Text = result.Description();
+                    return !change ? "Driver information refreshed." : saved.Active ? "Driver A and its saved defaults were restored." : "Driver B is active. Send the second test page.";
+                }
+                catch (Exception ex)
+                {
+                    ResetDriverPanel();
+                    label.Text = ex.GetBaseException().Message + " Read drivers to check the current driver and recovery options.";
+                    return label.Text;
+                }
+            });
         }
 
         async Task SendTestPage()
@@ -388,12 +450,12 @@ namespace Printenician
                 if (dialog.ShowDialog(Window) != true) return;
                 output = dialog.FileName;
             }
-            await TracePage(printer, output);
+            await TracePage(printer, output, driver);
         }
 
-        async Task TracePage(string printer, string output)
+        async Task TracePage(string printer, string output, string driver)
         {
-            trace = new JobTrace(printer, technician ? "Technician" : elevated ? "Staff preview" : "Staff");
+            trace = new JobTrace(printer, technician ? "Technician" : elevated ? "Staff preview" : "Staff") { DriverBeforeTest = driver };
             var grid = Find<DataGrid>("TraceSteps");
             var pipeline = Find<ItemsControl>("TracePipeline");
             var finding = Find<TextBlock>("TraceFinding");
@@ -403,7 +465,7 @@ namespace Printenician
                 grid.ItemsSource = trace.Steps;
                 ShowTraceGuidance();
                 pipeline.ItemsSource = trace.Pipeline();
-                Find<TextBlock>("TraceCaption").Text = "Test job on " + printer;
+                Find<TextBlock>("TraceCaption").Text = "Test job on " + printer + (driver == null ? "" : " · " + driver);
                 finding.Text = "Watching the test job…";
                 Find<StackPanel>("TraceResults").Visibility = Visibility.Visible;
             }

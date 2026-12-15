@@ -8,3 +8,4 @@ staff/PrinterHelp.ps1 -text !eol whitespace=cr-at-eol
 technician/Probe.ps1 -text !eol whitespace=cr-at-eol
 technician/Technician.ps1 -text !eol whitespace=cr-at-eol
 desktop/Capture.ps1 -text !eol whitespace=cr-at-eol
+technician/DriverTrial.ps1 -text !eol whitespace=cr-at-eol
