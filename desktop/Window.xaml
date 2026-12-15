@@ -50,6 +50,18 @@
      </Button>
     </StackPanel></DockPanel>
   </Border>
+  <Border DockPanel.Dock="Top" x:Name="UpdateQuestion" Visibility="Collapsed" Background="#E1F0EF" Padding="22,12">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+     <Button x:Name="AllowChecks" Content="Yes" Background="#176468" Foreground="White" Margin="12,0,6,0"/>
+     <Button x:Name="DeclineChecks" Content="No" Margin="0"/>
+    </StackPanel>
+    <StackPanel VerticalAlignment="Center">
+     <TextBlock Text="Check for updates when PrintRx opens?" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock Text="Checks start next launch unless you choose No. Change this anytime in Updates." Margin="0,3,0,0" Foreground="#405D63" FontSize="13"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
   <Border DockPanel.Dock="Top" x:Name="UpdateBar" Visibility="Collapsed" Background="#E1F0EF" Padding="22,8">
    <DockPanel>
     <Button DockPanel.Dock="Right" x:Name="DismissUpdate" Content="Dismiss" Padding="8,3" Margin="8,0,0,0" MinHeight="30"/>
@@ -69,44 +81,44 @@
    <ProgressBar x:Name="Progress" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6"/>
    <TextBlock x:Name="Status" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,12" FontWeight="SemiBold"/>
   </StackPanel>
-  <Grid>
-   <ScrollViewer x:Name="StaffScreen" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="StaffHost" Margin="28,16,28,8">
-     <StackPanel x:Name="Overview">
-      <WrapPanel><Button x:Name="Settings" Content="Open printers" Background="#176468" Foreground="White"/>
-       <Button x:Name="Repair" Content="Restart printing"/></WrapPanel>
-      <TextBlock x:Name="StaffHint" Margin="0,4,0,4" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
-      <Separator Margin="0,6,0,8"/>
-      <Grid Margin="0,0,0,12">
-       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <TextBlock Text="Print system" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
-       <Button x:Name="Refresh" Grid.Column="1" Content="Refresh status" Margin="8,0,0,0"/>
-       <TextBlock x:Name="Service" Grid.Row="1" Margin="0,6,0,0" Foreground="#405D63"/>
-       <TextBlock x:Name="PrintLog" Grid.Row="2" Margin="0,2,0,0" Foreground="#405D63" VerticalAlignment="Center"/>
-       <Button x:Name="ChangePrintLog" Grid.Row="2" Grid.Column="1" Margin="8,2,0,0" Visibility="Collapsed" IsEnabled="False"
-         ToolTip="Change print-job logging for this PC, including after a restart."/>
-      </Grid>
-      <TextBlock x:Name="LastRefresh" Foreground="#405D63" Margin="0,0,0,8" FontSize="13"/>
-      <TextBlock x:Name="Recovery" Visibility="Collapsed" Background="#E1F0EF" Padding="10" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite"/>
-     </StackPanel>
-     <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
-      <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
-      <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
-      <ComboBox x:Name="StaffPrinter" AutomationProperties.Name="Printer to report" Visibility="Collapsed"/>
-      <Button x:Name="StaffSendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
-      <StackPanel x:Name="StaffTestResult" Visibility="Collapsed">
-       <Label x:Name="StaffOutcomeLabel" Target="{Binding ElementName=StaffOutcome}" Padding="0"/>
-       <ComboBox x:Name="StaffOutcome" AutomationProperties.Name="Test page result"/>
+  <TabControl x:Name="TechTabs" Margin="12,0,12,12" Background="#F6F8F8" BorderBrush="#CEDADB">
+   <TabItem x:Name="DiagnosticsTab" Header="Diagnostics">
+    <Grid>
+     <ScrollViewer x:Name="StaffScreen" VerticalScrollBarVisibility="Auto">
+      <StackPanel x:Name="StaffHost" Margin="16,12,16,8">
+       <StackPanel x:Name="Overview">
+        <WrapPanel><Button x:Name="Settings" Content="Open printers" Background="#176468" Foreground="White"/>
+         <Button x:Name="Repair" Content="Restart printing"/></WrapPanel>
+        <TextBlock x:Name="StaffHint" Margin="0,4,0,4" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
+        <Separator Margin="0,6,0,8"/>
+        <Grid Margin="0,0,0,12">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+         <TextBlock Text="Print system" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <Button x:Name="Refresh" Grid.Column="1" Content="Refresh status" Margin="8,0,0,0"/>
+         <TextBlock x:Name="Service" Grid.Row="1" Margin="0,6,0,0" Foreground="#405D63"/>
+         <TextBlock x:Name="PrintLog" Grid.Row="2" Margin="0,2,0,0" Foreground="#405D63" VerticalAlignment="Center"/>
+         <Button x:Name="ChangePrintLog" Grid.Row="2" Grid.Column="1" Margin="8,2,0,0" Visibility="Collapsed" IsEnabled="False"
+           ToolTip="Change print-job logging for this PC, including after a restart."/>
+        </Grid>
+        <TextBlock x:Name="LastRefresh" Foreground="#405D63" Margin="0,0,0,8" FontSize="13"/>
+        <TextBlock x:Name="Recovery" Visibility="Collapsed" Background="#E1F0EF" Padding="10" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite"/>
+       </StackPanel>
+       <StackPanel x:Name="StaffDiagnostics" Visibility="Collapsed">
+        <TextBlock x:Name="StaffInventory" Margin="0,0,0,6"/>
+        <Label x:Name="StaffPrinterLabel" Content="_Affected printer" Target="{Binding ElementName=StaffPrinter}" Padding="0" Visibility="Collapsed"/>
+        <ComboBox x:Name="StaffPrinter" AutomationProperties.Name="Printer to report" Visibility="Collapsed"/>
+        <Button x:Name="StaffSendTest" Content="Send test page" HorizontalAlignment="Left" Background="#176468" Foreground="White"/>
+        <StackPanel x:Name="StaffTestResult" Visibility="Collapsed">
+         <Label x:Name="StaffOutcomeLabel" Target="{Binding ElementName=StaffOutcome}" Padding="0"/>
+         <ComboBox x:Name="StaffOutcome" AutomationProperties.Name="Test page result"/>
+        </StackPanel>
+        <TextBlock x:Name="StaffReading" Margin="0,0,0,8"/>
+        <Button x:Name="StaffExport" Content="Save report for IT…" ToolTip="Save printer status and the most recent test page result for IT." HorizontalAlignment="Left"/>
+       </StackPanel>
       </StackPanel>
-      <TextBlock x:Name="StaffReading" Margin="0,0,0,8"/>
-      <Button x:Name="StaffExport" Content="Save report for IT…" ToolTip="Save printer status and the most recent test page result for IT." HorizontalAlignment="Left"/>
-     </StackPanel>
-    </StackPanel>
-   </ScrollViewer>
-   <TabControl x:Name="TechTabs" Margin="12,0,12,12" Visibility="Collapsed" Background="#F6F8F8" BorderBrush="#CEDADB">
-    <TabItem x:Name="DiagnosticsTab" Header="Diagnostics">
-     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     </ScrollViewer>
+     <ScrollViewer x:Name="TechnicianScreen" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="16,12">
        <StackPanel x:Name="DiagnosticsHost"/>
        <StackPanel x:Name="DiagnosticTestHost">
@@ -184,6 +196,7 @@
        </StackPanel>
       </StackPanel>
      </ScrollViewer>
+     </Grid>
     </TabItem>
     <TabItem x:Name="DriverPanel" Header="Drivers">
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -239,6 +252,28 @@
       </StackPanel>
      </ScrollViewer>
     </TabItem>
+    <TabItem x:Name="UpdatesTab" Header="Updates">
+     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="18,18">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="CheckNow" Content="Check now" Background="#176468" Foreground="White" Margin="12,0,0,0" VerticalAlignment="Center"/>
+        <StackPanel>
+         <TextBlock x:Name="InstalledVersion" FontSize="20" FontWeight="SemiBold"/>
+         <TextBlock x:Name="UpdateStatus" Margin="0,4,0,0" Foreground="#405D63" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+       </DockPanel>
+       <Separator Margin="0,18,0,16"/>
+       <CheckBox x:Name="AutoCheck" Content="Automatically check for updates" FontWeight="SemiBold" Padding="6,0" VerticalContentAlignment="Center"/>
+       <TextBlock Margin="24,4,0,18" Foreground="#405D63" Text="Look for a newer stable release on GitHub when PrintRx opens."/>
+       <CheckBox x:Name="AutoDownload" Content="Automatically download updates" FontWeight="SemiBold" Padding="6,0" VerticalContentAlignment="Center"/>
+       <TextBlock x:Name="DownloadHint" Margin="24,4,0,18" Foreground="#405D63"/>
+       <Border Background="#E1F0EF" CornerRadius="5" Padding="14,12">
+        <TextBlock Text="You decide when to install. PrintRx verifies the update and asks before restarting."/>
+       </Border>
+       <TextBlock x:Name="PreferenceStatus" Margin="0,12,0,0" Foreground="#405D63" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+     </ScrollViewer>
+    </TabItem>
     <TabItem x:Name="AdvancedPanel" Header="Advanced">
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="16,12">
@@ -252,7 +287,6 @@
       </StackPanel>
      </ScrollViewer>
     </TabItem>
-   </TabControl>
-  </Grid>
+  </TabControl>
  </DockPanel>
 </Window>

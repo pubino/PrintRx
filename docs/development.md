@@ -30,6 +30,8 @@ The plugin host resolves a bundled executable from a contained relative command 
 
 The build also creates `build/PrintRx-plugin.zip`. The plugin tests use Python 3.9+ with its standard library and launch the MCP command from a fresh extraction.
 
+To repeat the first-launch prompt in a disposable Windows profile, close PrintRx and remove only the `UpdatePreferences` value under `HKCU\Software\PrintRx`. This DWORD uses bit 0 for launch checks and bit 1 for downloads. The desktop suite uses a separate temporary key. Managed PCs with `PRINTRX_UPDATES=0` skip the prompt.
+
 The executable and validation screenshots are written to `build/`. Run `build\PrintRx.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.
 
 ## Publish a signed release

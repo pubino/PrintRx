@@ -118,11 +118,17 @@ foreach ($admin in $false,$true) {
         Check ($settings.IsVisible -and $settings.ActualHeight -ge 32) 'Usable settings action'
         Check ($window.FindName('Healthy').IsVisible -eq $admin) 'Role-specific capture visibility'
         Check ($window.FindName('Comparison').IsVisible -eq $admin) 'Saved comparison is available in technician mode'
-        # Staff should have one screen. Technician navigation must open on Diagnostics.
+        # Sharing Updates with Staff must never expose the technician-only tabs.
         $tabs = $window.FindName('TechTabs')
         $advancedPanel = $window.FindName('AdvancedPanel')
-        Check (($tabs.Items.Header -join '|') -ceq 'Diagnostics|Drivers|Compare cases|Advanced') 'Four technician tabs in task order'
-        Check ($tabs.IsVisible -eq $admin -and $tabs.SelectedIndex -eq 0) 'Navigation appears only for technicians and starts on Diagnostics'
+        $expectedTabs = if ($admin) { 'Diagnostics|Drivers|Compare cases|Updates|Advanced' } else { 'Diagnostics|Updates' }
+        Check ((@($tabs.Items | Where-Object IsVisible | ForEach-Object Header) -join '|') -ceq $expectedTabs) 'Role-appropriate navigation includes Updates'
+        Check ($tabs.IsVisible -and $tabs.SelectedIndex -eq 0) 'Both roles start on Diagnostics'
+        $tabs.SelectedItem = $window.FindName('UpdatesTab')
+        $window.UpdateLayout()
+        Check ($window.FindName('CheckNow').IsVisible -and $window.FindName('AutoCheck').IsVisible -and !$window.FindName('Queue').IsVisible) 'Updates are independent of the active printer'
+        $tabs.SelectedIndex = 0
+        $window.UpdateLayout()
         Check ($advancedPanel.IsVisible -eq $admin -and $advancedPanel.IsEnabled -eq $admin) 'Advanced follows the active role'
         # Missing-queue incidents and privileged setup used to require leaving the GUI.
         Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 4 -and $window.FindName('Onset').SelectedItem -ceq 'None') 'Case onset can be selected in technician mode'
@@ -469,15 +475,54 @@ try {
     $staffWindow.Show()
     try {
         Wait-Panel { $staffWindow.FindName('StaffExport').IsEnabled }
+        # Exercise the first-run prompt without touching the operator's real preferences.
+        $prefType = $assembly.GetType('PrintRx.UpdatePreferences')
+        $newPref = $prefType.GetConstructors($instanceFlags)[0]
+        $key = 'Software\PrintRx-QA-' + [guid]::NewGuid().ToString('N')
+        $field = $staffUi.GetType().GetField('preferences',$instanceFlags)
+        $start = $staffUi.GetType().GetMethod('CheckForUpdates',$instanceFlags)
+        $check = $staffWindow.FindName('AutoCheck')
+        $download = $staffWindow.FindName('AutoDownload')
+        try {
+            $field.SetValue($staffUi,$newPref.Invoke(@($key)))
+            $start.Invoke($staffUi,@($false))
+            $staffWindow.UpdateLayout()
+            Check ($staffWindow.FindName('UpdateQuestion').IsVisible -and $check.IsChecked -and !$download.IsChecked) 'First launch asks before checking and defaults to checks only'
+            Save-View $staffWindow (Join-Path $root 'build\first-launch.png')
+            $next = $newPref.Invoke(@($key))
+            Check (!$prefType.GetField('FirstLaunch',$instanceFlags).GetValue($next) -and $prefType.GetField('Check',$instanceFlags).GetValue($next)) 'Closing without an answer defaults to enabled on the next launch'
+            $staffWindow.FindName('DeclineChecks').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            $start.Invoke($staffUi,@($false))
+            Check (!$check.IsChecked -and !$staffWindow.FindName('UpdateQuestion').IsVisible -and $staffWindow.FindName('CheckNow').IsEnabled) 'No disables automatic checks and keeps manual checks'
+            $nav = $staffWindow.FindName('TechTabs')
+            $nav.SelectedItem = $staffWindow.FindName('UpdatesTab')
+            $staffWindow.UpdateLayout()
+            Check ($download.IsEnabled -and $download.IsVisible -and !$download.IsChecked) 'Staff may choose downloads after a manual check'
+            $download.IsChecked = $true
+            $download.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            $next = $newPref.Invoke(@($key))
+            Check (!$prefType.GetField('Check',$instanceFlags).GetValue($next) -and $prefType.GetField('Download',$instanceFlags).GetValue($next)) 'Independent settings persist across launches'
+            $check.IsChecked = $true
+            $check.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            $download.IsChecked = $false
+            $download.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            $staffWindow.UpdateLayout()
+            Save-View $staffWindow (Join-Path $root 'build\preferences.png')
+            [Microsoft.Win32.Registry]::SetValue("HKEY_CURRENT_USER\$key",'UpdatePreferences','unknown')
+            $next = $newPref.Invoke(@($key))
+            Check ($prefType.GetField('Check',$instanceFlags).GetValue($next) -and !$prefType.GetField('Download',$instanceFlags).GetValue($next)) 'An indeterminate preference cannot opt in to downloads'
+            $nav.SelectedIndex = 0
+        } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($key,$false) }
         # Managed PCs must not contact GitHub, even on a manual check.
         $setting = $env:PRINTRX_UPDATES
         try {
             $env:PRINTRX_UPDATES = '0'
             $staffUi.GetType().GetMethod('CheckForUpdates',$instanceFlags).Invoke($staffUi,@($false))
-            Check (!$staffWindow.FindName('UpdateBar').IsVisible) 'Managed startup stays quiet'
+            Check (!$staffWindow.FindName('UpdateBar').IsVisible -and !$staffWindow.FindName('UpdateQuestion').IsVisible -and !$check.IsEnabled -and !$download.IsEnabled -and !$staffWindow.FindName('CheckNow').IsEnabled) 'Managed startup suppresses checks, prompts and downloads'
             $staffWindow.FindName('CheckUpdates').RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($staffWindow.FindName('UpdateMessage').Text -like '*IT manages*') 'Version button explains management'
         } finally { $env:PRINTRX_UPDATES = $setting }
+        $staffUi.GetType().GetMethod('RefreshUpdateControls',$instanceFlags).Invoke($staffUi,@())
         $offer = $staffUi.GetType().GetMethod('ShowRelease',$instanceFlags)
         $offer.Invoke($staffUi,@($assembly.GetName().Version,$true))
         Check (!$staffWindow.FindName('InstallUpdate').IsVisible) 'Never offer a reinstall'

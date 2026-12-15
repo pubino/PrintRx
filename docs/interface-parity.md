@@ -1,10 +1,12 @@
 # Use the GUI or console
 
-These workflows are available in the **PrintRx v0.5.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
+These workflows are available in the **PrintRx v0.5.1 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
 
 ```powershell
 Start-Process .\PrintRx.exe -ArgumentList '--console staff' -NoNewWindow -Wait
 ```
+
+The desktop **Updates** tab is available to both roles. The console and plugin never initiate automatic checks or downloads.
 
 Technicians can open **Advanced → Console** in the GUI or use `--console technician` from an administrator-controlled installation. **M** switches roles. Staff switching to Technician receive a Windows elevation prompt when required. In elevated Staff preview, test pages print normally and restart requests are simulated.
 

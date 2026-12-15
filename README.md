@@ -10,7 +10,9 @@ In a regular **Windows PowerShell** window, paste this one line. It saves the po
 $p = Join-Path $env:LOCALAPPDATA 'PrintRx.exe'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/pubino/PrintRx/releases/latest/download/PrintRx.exe' -OutFile $p; Start-Process -FilePath $p
 ```
 
-Next time, open `%LOCALAPPDATA%\PrintRx.exe`. Starting with v0.4.0, the desktop app checks for stable releases when it opens. Click the version number to check manually. Choose **Update and restart** when ready, or **Dismiss** to keep working. [Managed updates and rollback](docs/operations.md#updates) You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/PrintRx/releases/latest).
+Next time, open `%LOCALAPPDATA%\PrintRx.exe`. On first launch, choose whether to check for updates automatically. In **Updates**, change this choice, enable automatic downloads or select **Check now**. Downloads are off by default. Save your work and select **Update and restart** to install. [Managed updates and rollback](docs/operations.md#updates)
+
+You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/PrintRx/releases/latest).
 
 Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its six runtime scripts carry timestamped **Princeton University** signatures. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
 
