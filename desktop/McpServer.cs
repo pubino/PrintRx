@@ -214,6 +214,9 @@ namespace PrintRx
             // A cancelled request gets no response. A disconnect still answers if the pipe allows.
             internal void Cancel(bool disconnected)
             {
+                // A one-shot caller closes stdin after its packet and still reads stdout.
+                // Finish the bounded status read, but close any interactive request.
+                if (disconnected && name == "printer_status") return;
                 if (!disconnected) respond = false;
                 prompts.Cancel();
             }
