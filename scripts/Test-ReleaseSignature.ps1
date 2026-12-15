@@ -52,7 +52,14 @@ try {
         } finally { $source.Dispose() }
         Assert-SignedByPublisher $path
     }
-} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+} finally {
+    # Antivirus can hold a freshly written script briefly. A leftover temp copy must not hide
+    # the verification result, so retry and then only warn.
+    foreach ($attempt in 1..10) {
+        try { Remove-Item -LiteralPath $temp -Recurse -Force; break }
+        catch { if ($attempt -eq 10) { Write-Warning "Could not remove $temp`: $($_.Exception.Message)" } else { Start-Sleep -Milliseconds 500 } }
+    }
+}
 $count = $expected.Count
 if (!$EmbeddedOnly) { $count++ }
 Write-Output "$count timestamped Princeton University signatures verified by Windows."

@@ -151,7 +151,8 @@ foreach ($admin in $false,$true) {
 # replace the binary a technician approves. The build folder belongs to the runner account.
 $ctor = [PrintRx.Desktop].GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0]
 $installDir = Join-Path $env:ProgramFiles 'PrintRx'
-$installed = Join-Path $installDir 'PrintRx.exe'
+# Windows PowerShell wraps Join-Path output in PSObject, which MethodInfo.Invoke cannot convert.
+$installed = [string](Join-Path $installDir 'PrintRx.exe')
 $createdInstall = !(Test-Path -LiteralPath $installed)
 function Invoke-RoleSwitch($cancel) {
     $observed = [Collections.Generic.List[Diagnostics.ProcessStartInfo]]::new()
@@ -186,7 +187,7 @@ try {
     $programType = $assembly.GetType('PrintRx.Program')
     $controlled = $programType.GetMethod('IsAdminControlled',$flags)
     $target = $programType.GetMethod('ElevationTarget',$flags,$null,[type[]]@([string],[string]),$null)
-    $open = Join-Path $env:ProgramFiles ('PrintRx-QA-' + [guid]::NewGuid().ToString('N'))
+    $open = [string](Join-Path $env:ProgramFiles ('PrintRx-QA-' + [guid]::NewGuid().ToString('N')))
     try {
         $null = [IO.Directory]::CreateDirectory($open)
         Copy-Item -LiteralPath $assembly.Location -Destination (Join-Path $open 'PrintRx.exe')
@@ -196,10 +197,10 @@ try {
         Set-Acl -LiteralPath $open -AclObject $acl
         Check (!$controlled.Invoke($null,@($assembly.Location))) 'A build folder owned by the signed-in account is not administrator-controlled'
         Check ($controlled.Invoke($null,@($installed))) 'The Program Files installation is administrator-controlled'
-        Check (!$controlled.Invoke($null,@((Join-Path $open 'PrintRx.exe')))) 'A Program Files folder that grants Users write access is rejected'
-        Check ($target.Invoke($null,@($installed,(Join-Path $open 'missing.exe'))) -eq $installed) 'A protected running copy elevates itself'
+        Check (!$controlled.Invoke($null,@([string](Join-Path $open 'PrintRx.exe')))) 'A Program Files folder that grants Users write access is rejected'
+        Check ($target.Invoke($null,@($installed,[string](Join-Path $open 'missing.exe'))) -eq $installed) 'A protected running copy elevates itself'
         $reason = ''
-        try { $null = $target.Invoke($null,@($assembly.Location,(Join-Path $open 'PrintRx.exe'))) } catch { $reason = $_.Exception.GetBaseException().Message }
+        try { $null = $target.Invoke($null,@($assembly.Location,[string](Join-Path $open 'PrintRx.exe'))) } catch { $reason = $_.Exception.GetBaseException().Message }
         Check ($reason -like '*Program Files\PrintRx*') 'No protected copy means no elevation request'
     } finally { Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue }
 } finally {
