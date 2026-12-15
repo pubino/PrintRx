@@ -275,11 +275,24 @@ class PluginTests(unittest.TestCase):
         seen = session.until(lambda m: m.get("id") == 4, 10)
         self.assertIsNotNone(response(seen, 4), "The server did not recover after cancellation")
         self.assertIsNone(response(seen, 2), "A cancelled request must not receive a response")
-        session.send(self.req(5, "tools/call", {"name": "compare_cases", "arguments": {}}))
-        time.sleep(1)
-        session.send(self.req(6, "tools/call", {"name": "compare_cases", "arguments": {}}))
-        seen = session.until(lambda m: m.get("id") == 6, 5)
-        self.assertIsNotNone(response(seen, 6), f"No answer to a call after cancellation: {[m for _, m in seen]}")
+        # The cancelled prompt takes a moment to close. Until it does, new calls are refused as busy,
+        # so retry until one is accepted (it then waits silently for the person at the PC).
+        accepted = None
+        for request_id in range(5, 25):
+            session.send(self.req(request_id, "tools/call", {"name": "compare_cases", "arguments": {}}))
+            seen = session.until(lambda m, i=request_id: m.get("id") == i, 1.5)
+            self.assertIsNone(response(seen, 2), "A cancelled request must not receive a response")
+            answer = response(seen, request_id)
+            if answer is None:
+                accepted = request_id
+                break
+            self.assertIn("already waiting", answer["result"]["content"][0]["text"])
+            time.sleep(0.5)
+        self.assertIsNotNone(accepted, "The cancelled call never released the server")
+        session.send(self.req(99, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        busy = response(session.until(lambda m: m.get("id") == 99, 5), 99)
+        self.assertIsNotNone(busy, "No answer to a second call after cancellation")
+        self.assertIn("already waiting", busy["result"]["content"][0]["text"])
 
     def test_end_of_input_closes_prompt(self):
         """When the host disconnects, an open prompt closes and the process exits."""
