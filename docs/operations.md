@@ -30,7 +30,7 @@ Open **Technician** mode and select the **Advanced** tab.
 
 ## Enable the staff restart button
 
-1. On the target PC, have the staff member open PrintRx normally, select **Diagnostics → Copy my SID** and paste it into their IT ticket. Staff preview runs under the administrator’s account and hides this button. The SID stays out of diagnostic reports and chat results.
+1. On the target PC, have the staff member open PrintRx normally, select **Diagnostics → Copy my SID** and paste it into their IT ticket. Staff preview shows the button but disables it to prevent copying the administrator’s SID. The SID stays out of diagnostic reports and chat results.
 2. IT can compare `Get-FileHash .\PrintRx.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable at `%ProgramFiles%\PrintRx\PrintRx.exe`, run it as administrator, and open the **Advanced** tab.
 3. Verify the staff member and target PC, paste their SID into **Advanced → Staff SID**, choose **Set up staff restart…**, review the grant and confirm.
 4. Open the app normally as the staff member. On an idle PC, choose **Restart printing** and verify a one-page print on the expected paper. Repeat during an actual stall before expanding the pilot.

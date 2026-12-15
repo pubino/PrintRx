@@ -92,6 +92,7 @@
          <Button x:Name="CopySid" Content="Copy my SID" ToolTip="Copy your Windows security identifier for IT to grant restart access on this PC."/></WrapPanel>
         <TextBox x:Name="SidFallback" Visibility="Collapsed" IsReadOnly="True" AutomationProperties.Name="Your Windows security identifier" Margin="0,0,0,8"/>
         <TextBlock x:Name="StaffHint" Margin="0,4,0,4" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
+        <TextBlock x:Name="SidHint" Margin="0,2,0,4" Foreground="#405D63" Text="Your SID is the security identifier for your Windows account. Share it with IT so they can grant you permission to restart printing on this PC."/>
         <Separator Margin="0,6,0,8"/>
         <Grid Margin="0,0,0,12">
          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

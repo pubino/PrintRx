@@ -326,7 +326,6 @@ namespace PrintRx
             technician = useTechnician;
             Find<TextBox>("SidFallback").Clear();
             Find<TextBox>("SidFallback").Visibility = Visibility.Collapsed;
-            Button("CopySid").Visibility = technician || elevated ? Visibility.Collapsed : Visibility.Visible;
             lastSuccess = null;
             Find<TextBlock>("Recovery").Visibility = Visibility.Collapsed;
             RefreshUpdateControls();
@@ -362,8 +361,9 @@ namespace PrintRx
             Find<StackPanel>("StaffDiagnostics").Visibility = staff.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             staff.IsEnabled = !technician;
             var hint = Find<TextBlock>("StaffHint");
-            hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
-            if (elevated) hint.Text = "Preview uses your elevated account. Test pages print normally. Restart printing is simulated.";
+            hint.Visibility = Button("CopySid").Visibility = Find<TextBlock>("SidHint").Visibility =
+                technician ? Visibility.Collapsed : Visibility.Visible;
+            if (elevated) hint.Text = "Preview uses your administrator account, so copying a SID is disabled. Test pages print normally. Restarts are simulated.";
             Find<TextBlock>("Status").Visibility = Visibility.Collapsed;
             Find<TextBox>("Findings").Visibility = technician && current.Previous != null ? Visibility.Visible : Visibility.Collapsed;
             if (technician)
