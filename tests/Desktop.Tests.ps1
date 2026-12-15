@@ -142,6 +142,7 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('Service').IsVisible -and $window.FindName('PrintLog').IsVisible) 'Staff and technicians can read system status on opening'
         Check ($window.FindName('ChangePrintLog').IsVisible -eq $admin -and $window.FindName('ChangePrintLog').IsEnabled -eq $admin) 'Only technicians can configure print history'
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
+        Check ($window.FindName('CopySid').IsVisible -eq !$admin -and $window.FindName('SidHint').IsVisible -eq !$admin) 'SID controls belong to Staff Diagnostics'
         if ($admin) {
             Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like 'Print Job History: *') 'Diagnostic fields have stable labels and values'
             # An empty incident must leave the case editable and never start a capture.
@@ -156,8 +157,11 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('StaffSendTest').IsVisible -and !$window.FindName('TracePanel').IsVisible) 'Preview places the test action in Staff diagnostics'
             Check ($window.FindName('StaffSendTest').IsEnabled -eq ($staffPicker.SelectedIndex -ge 0)) 'Preview enables sending when a printer is selected'
             Check ($window.FindName('StaffInventory').Text -match '^(Visible printers:|No printers found)') 'Preview finishes automatic discovery without a manual refresh'
-            # Staff preview runs with the administrator token. Never hand that SID to IT.
-            Check (!$window.FindName('CopySid').IsVisible -and !$window.FindName('CopySid').IsEnabled) 'Preview cannot copy the administrator SID'
+            # Match the Staff layout without letting a preview copy the administrator token's SID.
+            Check ($window.FindName('CopySid').IsVisible -and !$window.FindName('CopySid').IsEnabled) 'Preview shows the disabled Copy my SID button'
+            $hint = $window.FindName('SidHint')
+            Check ($hint.IsVisible -and $hint.Text -like '*Windows account*' -and $hint.Text -like '*IT*restart printing*') 'Staff guidance explains what the SID identifies and why IT needs it'
+            Save-View $window (Join-Path $root 'build\staff-preview.png')
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
             Check (!$window.FindName('InstallDriver').IsEnabled -and !$advancedPanel.IsVisible -and !$advancedPanel.IsEnabled) 'Elevated Staff preview cannot install drivers or access Advanced'
