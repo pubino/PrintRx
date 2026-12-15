@@ -17,6 +17,7 @@ namespace PrintRx
 
         const string Usage = @"PrintRx --console [staff|technician]
 PrintRx --cli version
+PrintRx --cli sid
 PrintRx --cli status [--printer NAME] [--out REPORT.json]
 PrintRx --cli test-page --printer NAME [--pdf FILE.pdf] [--out REPORT.json] [--trace TRACE.json]
 PrintRx --cli compare --baseline CASE --incident CASE [--before CAPTURE] [--after CAPTURE] [--out DIFF.json]
@@ -127,6 +128,8 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             if (args.Length == 0 || (args.Length == 1 && args[0] == "help")) { Console.WriteLine(Usage); return 0; }
             switch (args[0])
             {
+                case "sid":
+                    Options(args); Console.WriteLine(Program.StaffSid(elevated)); return 0;
                 case "version":
                     Options(args); Console.WriteLine(typeof(ConsoleApp).Assembly.GetName().Version.ToString(3)); return 0;
                 case "status":
@@ -267,12 +270,14 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
                 if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test  [I] Install driver");
                 if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
+                if (!elevated) Console.WriteLine("[U] Show my Windows SID for IT");
                 Console.WriteLine("[M] Switch role  [Enter] Exit");
                 string input = Console.ReadLine();
                 if (string.IsNullOrWhiteSpace(input)) return;
                 try {
                     switch (input.Trim().ToUpperInvariant())
                     {
+                        case "U": Console.WriteLine(Program.StaffSid(elevated)); break;
                         case "S": Show(Read()); break;
                         case "E":
                             var report = Read(); Show(report);
@@ -319,7 +324,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             RequireTechnician(); Console.WriteLine("Print Job History: " + StaffReport.ReadSystem(Mode).OperationalLog);
                             var state = Pick("Persistent log setting (Enter to leave unchanged)", new[] { "Enabled", "Disabled" }, true);
                             if (state != null) Console.WriteLine(TechnicianTools.SetLog(state == "Enabled")); break;
-                        case "2": Console.WriteLine(TechnicianTools.Configure(KitPath, false, Ask("Staff SID from whoami /user"), Policy, Yes)); break;
+                        case "2": Console.WriteLine(TechnicianTools.Configure(KitPath, false, Ask("Staff SID from Copy my SID in Staff Diagnostics"), Policy, Yes)); break;
                         case "3": Console.WriteLine(TechnicianTools.Configure(KitPath, true, null, Policy, Yes)); break;
                         case "A": RequireTechnician(); DriverMenu(); break;
                         case "I":

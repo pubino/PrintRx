@@ -155,6 +155,8 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('StaffSendTest').IsVisible -and !$window.FindName('TracePanel').IsVisible) 'Preview places the test action in Staff diagnostics'
             Check ($window.FindName('StaffSendTest').IsEnabled -eq ($staffPicker.SelectedIndex -ge 0)) 'Preview enables sending when a printer is selected'
             Check ($window.FindName('StaffInventory').Text -match '^(Visible printers:|No printers found)') 'Preview finishes automatic discovery without a manual refresh'
+            # Staff preview runs with the administrator token. Never hand that SID to IT.
+            Check (!$window.FindName('CopySid').IsVisible -and !$window.FindName('CopySid').IsEnabled) 'Preview cannot copy the administrator SID'
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
             Check (!$window.FindName('InstallDriver').IsEnabled -and !$advancedPanel.IsVisible -and !$advancedPanel.IsEnabled) 'Elevated Staff preview cannot install drivers or access Advanced'
@@ -475,6 +477,22 @@ try {
     $staffWindow.Show()
     try {
         Wait-Panel { $staffWindow.FindName('StaffExport').IsEnabled }
+        # Use a capture delegate instead of overwriting the operator's clipboard.
+        $sidButton = $staffWindow.FindName('CopySid')
+        $copySid = $staffUi.GetType().GetMethod('CopyStaffSid',$instanceFlags)
+        $captured = [Collections.Generic.List[string]]::new()
+        $copySid.Invoke($staffUi,@([Action[string]]{ param($value) $captured.Add($value) }))
+        $account = [Security.Principal.WindowsIdentity]::GetCurrent()
+        try {
+            Check ($sidButton.IsVisible -and $sidButton.IsEnabled -and $captured.Count -eq 1 -and $captured[0] -ceq $account.User.Value) 'Staff copy uses the exact current Windows token SID'
+            Check (!$staffWindow.FindName('Status').Text.Contains($account.User.Value) -and !$staffWindow.FindName('SidFallback').IsVisible) 'Successful copying keeps the SID off screen'
+            $copySid.Invoke($staffUi,@([Action[string]]{ throw 'Clipboard unavailable' }))
+            $fallback = $staffWindow.FindName('SidFallback')
+            Check ($fallback.IsVisible -and $fallback.IsReadOnly -and $fallback.Text -ceq $account.User.Value) 'Clipboard failure leaves a selectable SID'
+            $copySid.Invoke($staffUi,@([Action[string]]{ param($value) $captured.Add($value) }))
+            Check (!$fallback.IsVisible -and !$fallback.Text) 'Successful retry clears the fallback'
+        } finally { $account.Dispose() }
+        $staffWindow.FindName('Status').Visibility = 'Collapsed'
         # Exercise the first-run prompt without touching the operator's real preferences.
         $prefType = $assembly.GetType('PrintRx.UpdatePreferences')
         $newPref = $prefType.GetConstructors($instanceFlags)[0]

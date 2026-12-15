@@ -14,6 +14,7 @@ Technicians can open **Advanced → Console** in the GUI or use `--console techn
 | --- | --- | --- |
 | Inspect spooler, log, printers and queued jobs | Diagnostics → Refresh status | **S** |
 | Send one test page and record what came out | Select printer → Send test page → choose observed output | **T**, select printer number, then record output |
+| Retrieve your Windows SID for IT | Staff → Diagnostics → Copy my SID | **U** in a normal staff session |
 | Export a status report, including the last test in this session | Staff → Save report for IT | **E** |
 | Open Windows printer settings or request a restart | Open printers or Restart printing | **P** or **R** |
 | Capture a baseline or investigate a failure | Select printer, expected paper and onset, then Capture healthy baseline or Capture incident | **C**, select printer, paper and case type. Incidents require an onset or Unknown |
@@ -37,6 +38,8 @@ Use the following Windows PowerShell commands with PrintRx.exe. The pipeline wai
 .\PrintRx.exe --cli status --out .\status.json | Out-Host
 .\PrintRx.exe --cli test-page --printer 'Microsoft Print to PDF' --pdf .\page.pdf --out .\test.json | Out-Host
 ```
+
+To retrieve your own Windows SID, run `.\PrintRx.exe --cli sid | Out-Host` in a non-elevated staff session. Share it only with the technician handling your access request.
 
 Use the printer name shown by **status**. For a physical printer, omit `--pdf`. Use new filenames for every output. The command line and console refuse to replace an existing file and return **1**. JSON reports use queue identifiers and omit document names. Unattended tests leave the physical result unchecked. To record observed output, use the interactive test workflow.
 

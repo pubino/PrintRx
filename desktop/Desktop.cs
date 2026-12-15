@@ -65,6 +65,16 @@ namespace PrintRx
                 return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         }
 
+        internal static string StaffSid(bool elevated)
+        {
+            if (elevated) throw new InvalidOperationException("Open PrintRx normally as the staff member to get their SID.");
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                if (identity.User == null) throw new InvalidOperationException("Windows could not identify this account. Contact IT.");
+                return identity.User.Value;
+            }
+        }
+
         internal static string InstalledPath
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx", "PrintRx.exe"); }
@@ -168,6 +178,7 @@ namespace PrintRx
             };
             Button("ChangePrintLog").Click += async delegate { await ChangePrintLog(); };
             Combo("StaffPrinter").SelectionChanged += delegate { ShowPrinterReading(); };
+            Button("CopySid").Click += delegate { RunSafely(() => CopyStaffSid(Clipboard.SetText)); };
             Button("StaffExport").Click += delegate { RunSafely(ExportStaff); };
             RoutedEventHandler send = async delegate {
                 try { await SendTestPage(); } catch (Exception ex) { Status(ex.GetBaseException().Message); }
@@ -315,6 +326,9 @@ namespace PrintRx
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            Find<TextBox>("SidFallback").Clear();
+            Find<TextBox>("SidFallback").Visibility = Visibility.Collapsed;
+            Button("CopySid").Visibility = technician || elevated ? Visibility.Collapsed : Visibility.Visible;
             lastSuccess = null;
             Find<TextBlock>("Recovery").Visibility = Visibility.Collapsed;
             RefreshUpdateControls();
@@ -501,6 +515,26 @@ namespace PrintRx
                 "\nDriver: " + (r.Driver ?? "Unavailable") + "\nPort: " + (r.Port ?? "Unavailable");
         }
 
+        void CopyStaffSid(Action<string> copy)
+        {
+            if (busy || technician || elevated) return;
+            string sid = Program.StaffSid(elevated);
+            var fallback = Find<TextBox>("SidFallback");
+            fallback.Clear();
+            fallback.Visibility = Visibility.Collapsed;
+            try { copy(sid); }
+            catch (Exception)
+            {
+                fallback.Text = sid;
+                fallback.Visibility = Visibility.Visible;
+                fallback.Focus();
+                fallback.SelectAll();
+                Status("Clipboard unavailable. Copy the selected SID and send it to IT to request restart access.");
+                return;
+            }
+            Status("Your Windows SID was copied. Paste it into your IT ticket to request restart access on this PC.");
+        }
+
         void ExportStaff()
         {
             if (technician || busy) return;
@@ -521,6 +555,7 @@ namespace PrintRx
             Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
             bool inventoryReady = report != null && report.QueueInventoryStatus != "Not checked";
             Button("Refresh").IsEnabled = !busy && (technician || inventoryReady);
+            Button("CopySid").IsEnabled = !elevated && !technician && !busy;
             Button("StaffExport").IsEnabled = Combo("StaffPrinter").IsEnabled = !technician && !busy && inventoryReady;
             Button("AttachQueue").Visibility = hasCapture && string.IsNullOrEmpty(current.Queue) ? Visibility.Visible : Visibility.Collapsed;
             foreach (string name in new[] { "SetupAccess", "RemoveAccess", "NativeSample", "Events", "Devices", "AttachQueue" })
@@ -781,7 +816,7 @@ namespace PrintRx
                 stop.ThrowIfCancellationRequested();
                 task.Run(null);
             }
-            catch (Exception) { return "Restart is unavailable for this account. Ask IT to set up staff access on this PC."; }
+            catch (Exception) { return "Restart is unavailable. In Staff Diagnostics, choose Copy my SID and send it to IT to request access on this PC."; }
             var timer = Stopwatch.StartNew();
             while (timer.Elapsed.TotalSeconds < 125)
             {

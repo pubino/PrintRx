@@ -88,7 +88,9 @@
       <StackPanel x:Name="StaffHost" Margin="16,12,16,8">
        <StackPanel x:Name="Overview">
         <WrapPanel><Button x:Name="Settings" Content="Open printers" Background="#176468" Foreground="White"/>
-         <Button x:Name="Repair" Content="Restart printing"/></WrapPanel>
+         <Button x:Name="Repair" Content="Restart printing"/>
+         <Button x:Name="CopySid" Content="Copy my SID" ToolTip="Copy your Windows security identifier for IT to grant restart access on this PC."/></WrapPanel>
+        <TextBox x:Name="SidFallback" Visibility="Collapsed" IsReadOnly="True" AutomationProperties.Name="Your Windows security identifier" Margin="0,0,0,8"/>
         <TextBlock x:Name="StaffHint" Margin="0,4,0,4" Text="Open your printer's queue to check a waiting job. If printing has stalled, use the restart set up by IT."/>
         <Separator Margin="0,6,0,8"/>
         <Grid Margin="0,0,0,12">
@@ -278,7 +280,7 @@
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="16,12">
        <TextBlock Text="Staff restart access" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,6"/>
-       <Label Target="{Binding ElementName=OperatorSid}" Content="Staff SID (from whoami /user in the staff session)"/>
+       <Label Target="{Binding ElementName=OperatorSid}" Content="Staff SID (paste from Copy my SID in Staff Diagnostics)"/>
        <TextBox x:Name="OperatorSid" AutomationProperties.Name="Staff SID"/>
        <WrapPanel><Button x:Name="SetupAccess" Content="Set up staff restart…"/><Button x:Name="RemoveAccess" Content="Remove staff restart…"/></WrapPanel>
        <TextBlock Text="Support tools" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,6"/>
