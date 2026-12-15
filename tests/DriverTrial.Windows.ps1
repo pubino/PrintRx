@@ -22,7 +22,7 @@ $removeTrust = $false
 $count = 0
 function Check($value,$label) { if (!$value) { throw $label }; $script:count++ }
 function Read-Trial { $type.GetMethod('Read',$static).Invoke($null,@($kit.PSObject.BaseObject,$name,$consent)) }
-function Change-Trial($state,$target) { $null = $type.GetMethod('Change',$instance).Invoke($state,@($kit.PSObject.BaseObject,$target,$consent)) }
+function Switch-Trial($state,$target) { $null = $type.GetMethod('Change',$instance).Invoke($state,@($kit.PSObject.BaseObject,$target,$consent)) }
 function Property($state,$key) { $type.GetProperty($key,$instance).GetValue($state) }
 try {
     $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $kit 'technician\DriverTrial.ps1')
@@ -35,10 +35,10 @@ try {
     $before = Get-PrintConfiguration -PrinterName $name
     $a = Read-Trial
     Check ((Property $a Current) -eq $Original -and (Property $a Candidates) -contains $Alternative) 'Packaged driver picker matches the disposable local queue'
-    Change-Trial $a $Alternative
+    Switch-Trial $a $Alternative
     $b = Read-Trial
     Check ((Get-Printer -Name $name).DriverName -eq $Alternative -and (Property $b Original) -eq $Original -and (Property $b Active)) 'A fresh read discovers B and its persisted rollback after the switch'
-    Change-Trial $b ''
+    Switch-Trial $b ''
     $restored = Get-Printer -Name $name
     Check ($restored.DriverName -eq $Original -and $restored.PortName -eq $Port -and !(Property (Read-Trial) Active)) 'Restore A on the same queue and port'
     $after = Get-PrintConfiguration -PrinterObject $restored
@@ -48,7 +48,7 @@ try {
         if ($created) {
             try {
                 $pending = Read-Trial
-                if (Property $pending Active) { Change-Trial $pending '' }
+                if (Property $pending Active) { Switch-Trial $pending '' }
             } finally { Remove-Printer -Name $name }
         }
     } finally {
