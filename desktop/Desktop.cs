@@ -16,7 +16,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.1.0")]
+[assembly: AssemblyVersion("0.5.2.0")]
 [assembly: AssemblyProduct("PrintRx")]
 
 namespace PrintRx
