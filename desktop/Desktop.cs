@@ -232,8 +232,6 @@ namespace PrintRx
             var tabs = Find<TabControl>("TechTabs");
             tabs.SelectionChanged += delegate(object sender, SelectionChangedEventArgs args) {
                 if (args.OriginalSource != tabs) return;
-                Find<DockPanel>("TechnicianContext").Visibility = technician && tabs.SelectedItem != Find<TabItem>("UpdatesTab")
-                    ? Visibility.Visible : Visibility.Collapsed;
                 if (tabs.SelectedItem == Find<TabItem>("DriverPanel")) Place("TracePanel", "DriverTestHost");
                 else if (tabs.SelectedItem == Find<TabItem>("DiagnosticsTab")) Place("TracePanel", "DiagnosticTestHost");
             };
