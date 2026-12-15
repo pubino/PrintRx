@@ -27,13 +27,22 @@ try {
     }
 
     # Verify the entire capture chain before offering publisher approval or running a script.
+    # The name alone is not an identity: require the Microsoft Trusted Signing usage that is
+    # unique to the verified Princeton University identity and a Trusted Signing issuing CA.
+    $identity = '1.3.6.1.4.1.311.97.762448564.463778373.833833179.27142189'
+    function Test-PrintRxIdentity($cert) {
+        $usages = @($cert.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
+            ForEach-Object { $_.EnhancedKeyUsages } | ForEach-Object { $_.Value })
+        $cert.GetNameInfo('SimpleName',$false) -ceq 'Princeton University' -and $usages -contains $identity
+    }
     $certs = @{}
     $access = $env:PRINTRX_REQUEST -in 'setup','remove'
     $driver = $env:PRINTRX_REQUEST -eq 'driver'
     $files = if ($driver) { 'technician/DriverTrial.ps1' } elseif ($access) { 'Configure-PrintRepair.ps1' } else { 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1' }
     foreach ($file in $files) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file
-        if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') {
+        if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or !(Test-PrintRxIdentity $sig.SignerCertificate) -or
+            $sig.SignerCertificate.Issuer -cnotmatch '(^|, )CN=Microsoft ID Verified CS (AOC|EOC) CA \d{2}(,|$)') {
             throw ('Windows could not verify the signed ' + $file + '. Download a fresh copy of PrintRx.')
         }
         $certs[$sig.SignerCertificate.Thumbprint] = $sig.SignerCertificate
@@ -48,7 +57,14 @@ try {
         Confirm-Desktop ('publisher ' + $thumb)
         $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
         $store.Open('ReadWrite')
-        try { $store.Add($cert) } finally { $store.Close() }
+        try {
+            $store.Add($cert)
+            # Trusted Signing certificates last a few days, so each release can add one. Remove
+            # expired certificates for this identity that this release does not use.
+            foreach ($old in @($store.Certificates)) {
+                if ($old.NotAfter -lt [datetime]::Now -and !$certs.ContainsKey($old.Thumbprint) -and (Test-PrintRxIdentity $old)) { $store.Remove($old) }
+            }
+        } finally { $store.Close() }
     }
     # The console kit also writes findings to the information stream. Keep the prompt channel separate.
     if ($driver) {

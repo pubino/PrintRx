@@ -1,22 +1,36 @@
 #requires -version 5.1
-[CmdletBinding()]
+# Verify the release executable and its embedded runtime scripts, or one file with -File.
+[CmdletBinding(DefaultParameterSetName = 'Executable')]
 param(
-    [Parameter(Mandatory)][string] $Executable,
-    [switch] $EmbeddedOnly
+    [Parameter(Mandatory, ParameterSetName = 'Executable')][string] $Executable,
+    [Parameter(ParameterSetName = 'Executable')][switch] $EmbeddedOnly,
+    [Parameter(Mandatory, ParameterSetName = 'File')][string] $File
 )
 $ErrorActionPreference = 'Stop'
+# Microsoft Trusted Signing adds this usage for the verified Princeton University identity.
+# It stays the same when the short-lived signing certificate rotates.
+$identity = '1.3.6.1.4.1.311.97.762448564.463778373.833833179.27142189'
 
 function Assert-SignedByPublisher($Path) {
     $sig = Get-AuthenticodeSignature -LiteralPath $Path
     if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode') {
         throw "Invalid Authenticode signature for $Path ($($sig.Status)): $($sig.StatusMessage)"
     }
-    if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'Princeton University') {
+    $signer = $sig.SignerCertificate
+    $usages = @($signer.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
+        ForEach-Object { $_.EnhancedKeyUsages } | ForEach-Object { $_.Value })
+    if ($signer.GetNameInfo('SimpleName', $false) -cne 'Princeton University' -or $usages -notcontains $identity -or
+        $signer.Issuer -cnotmatch '(^|, )CN=Microsoft ID Verified CS (AOC|EOC) CA \d{2}(,|$)') {
         throw "Unexpected publisher for $Path"
     }
     if (!$sig.TimeStamperCertificate) { throw "Missing timestamp on $Path" }
 }
 
+if ($PSCmdlet.ParameterSetName -eq 'File') {
+    Assert-SignedByPublisher (Resolve-Path -LiteralPath $File).ProviderPath
+    Write-Output "Verified the Princeton University Trusted Signing identity on $File."
+    return
+}
 $exe = (Resolve-Path -LiteralPath $Executable).ProviderPath
 if (!$EmbeddedOnly) { Assert-SignedByPublisher $exe }
 $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe)
