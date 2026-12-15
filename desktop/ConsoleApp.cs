@@ -73,12 +73,12 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
 
         void Elevate()
         {
-            using (var child = Process.Start(new ProcessStartInfo(typeof(ConsoleApp).Assembly.Location, "--console technician") {
+            using (var child = Process.Start(new ProcessStartInfo(Program.ElevationTarget(), "--console technician") {
                 UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory }))
                 child.WaitForExit();
         }
 
-        public void Dispose() { if (kit != null) Directory.Delete(kit, true); }
+        public void Dispose() { Kit.Release(kit); }
 
         static string Ask(string prompt)
         {
@@ -94,7 +94,8 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
         {
             return Yes(question.StartsWith("policy ", StringComparison.Ordinal)
                 ? "Use process-only " + question.Substring(7) + " for this operation?"
-                : "Trust this verified Princeton University signer for this Windows account, including other scripts it signs? " + question.Substring(10));
+                : "Trust this verified Princeton University signer for this Windows account, including other scripts it signs? " +
+                  "Updates use new short-lived certificates and ask again. Approving removes expired ones. " + question.Substring(10));
         }
 
         static Dictionary<string,string> Options(string[] args, params string[] allowed)
@@ -134,7 +135,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                     var name = Value(status, "--printer");
                     if (name != null) report.SelectedQueueKey = Select(report, name).Reading.QueueKey;
                     Show(report);
-                    if (status.ContainsKey("--out")) report.Export(status["--out"]);
+                    if (status.ContainsKey("--out")) report.Export(status["--out"], false);
                     return 0;
                 case "test-page":
                     var test = Options(args, "--printer", "--pdf", "--trace", "--out");
@@ -149,8 +150,8 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                     var snapshot = Read();
                     var printer = Select(snapshot, Value(test, "--printer", true));
                     Send(snapshot, printer, pdf);
-                    if (reportPath != null) snapshot.Export(reportPath);
-                    if (tracePath != null) latest.Export(tracePath);
+                    if (reportPath != null) snapshot.Export(reportPath, false);
+                    if (tracePath != null) latest.Export(tracePath, false);
                     return latest.Steps.Any(s => s.State == "Failed" || s.State == "Error" || s.State == "Timed out" || s.State == "Blocked") ? 3 : 0;
                 case "captures":
                     RequireTechnician();
@@ -163,7 +164,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                     var baseline = OpenCase(Value(options, "--baseline", true));
                     var incident = OpenCase(Value(options, "--incident", true));
                     var diff = Compare(baseline, Value(options, "--before"), incident, Value(options, "--after"));
-                    if (options.ContainsKey("--out")) diff.Export(options["--out"]);
+                    if (options.ContainsKey("--out")) diff.Export(options["--out"], false);
                     return 0;
                 case "log":
                     if (args.Length != 2) throw new ArgumentException("Choose enabled, disabled or status.");
@@ -272,7 +273,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             var report = Read(); Show(report);
                             string selected = Pick("Affected printer (Enter to skip)", report.Picker.Select(p => p.Name).ToArray(), true);
                             if (selected != null) report.SelectedQueueKey = PrinterReading.Key(selected);
-                            report.Export(Ask("Save report to JSON path")); break;
+                            report.Export(Ask("Save report to JSON path"), false); break;
                         case "T":
                             var snapshot = Read();
                             var printer = Select(snapshot, Pick("Send one test page to printer number", snapshot.Picker.Select(p => p.Name).ToArray()));
@@ -280,7 +281,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             if (pdf != null && File.Exists(pdf)) throw new IOException("Choose a new PDF filename.");
                             Send(snapshot, printer, pdf);
                             latest.PhysicalResult = Pick("Observed output (Enter for unchecked)", Outcomes, true) ?? "Unchecked";
-                            if (technician) { Guidance(); string path = Ask("Save trace JSON (Enter to skip)"); if (path != "") latest.Export(path); }
+                            if (technician) { Guidance(); string path = Ask("Save trace JSON (Enter to skip)"); if (path != "") latest.Export(path, false); }
                             break;
                         case "P": Process.Start(new ProcessStartInfo("ms-settings:printers") { UseShellExecute = true }); break;
                         case "M":
@@ -299,7 +300,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             var incident = OpenCase(Ask("Post-incident ZIP, folder or case.json"));
                             comparison = Compare(baseline, before, incident, Pick("Post-incident capture (Enter for latest)", incident.Captures, true)); break;
                         case "X": RequireTechnician(); if (comparison == null) throw new InvalidOperationException("Compare two cases first.");
-                            comparison.Export(Ask("Comparison JSON path")); break;
+                            comparison.Export(Ask("Comparison JSON path"), false); break;
                         case "K": RequireTechnician(); comparison = null; break;
                         case "L":
                             RequireTechnician(); Console.WriteLine("Print Job History: " + StaffReport.ReadSystem(Mode).OperationalLog);
@@ -315,7 +316,11 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             break;
                         case "N":
                             var sample = TechnicianTools.NativeSample(KitPath); Console.WriteLine(sample);
-                            File.WriteAllText(Ask("Save native checks to text path"), sample); break;
+                            string native = Ask("Save native checks to text path");
+                            ReportFile.RequireNew(native);
+                            using (var file = new FileStream(native, FileMode.CreateNew, FileAccess.Write))
+                            using (var writer = new StreamWriter(file)) writer.Write(sample);
+                            break;
                         case "D": case "V": RequireTechnician(); TechnicianTools.OpenTool(input.Trim().ToUpperInvariant() == "D"); break;
                         default: Console.WriteLine("Choose a listed action."); break;
                     }
@@ -344,7 +349,9 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
 
         string PickQueue()
         {
-            return Pick("Printer number (Enter for whole PC / missing printer)", Read().Picker.Select(p => p.Name).ToArray(), true);
+            // Match the GUI: machine queues even if the print system stalls, plus per-user connections.
+            var names = QueueInventory.Merge(QueueInventory.Registered(), Read().Picker.Select(p => p.Name));
+            return Pick("Printer number (Enter for whole PC / missing printer)", names, true);
         }
 
         void CaseMenu(bool restart)
@@ -379,7 +386,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 if (choice == "Z")
                 {
                     string path = Ask("Case ZIP destination");
-                    try { current.Export(path); Console.WriteLine("Case ZIP saved to " + path); }
+                    try { current.Export(path, false); Console.WriteLine("Case ZIP saved to " + path); }
                     catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); }
                     continue;
                 }

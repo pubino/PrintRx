@@ -4,8 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using System.Windows;
-using Microsoft.Win32;
 
 namespace PrintRx
 {
@@ -50,13 +48,7 @@ namespace PrintRx
             return tool.Argument == "kind" ? value == "healthy" || value == "incident" : Regex.IsMatch(value, @"\A[A-F0-9]{20}\z");
         }
 
-        static void Confirm(string message)
-        {
-            if (MessageBox.Show(message, "PrintRx · ChatGPT request", MessageBoxButton.YesNo, MessageBoxImage.Question,
-                MessageBoxResult.No) != MessageBoxResult.Yes) throw new OperationCanceledException();
-        }
-
-        internal static object Call(string name, Dictionary<string,object> args)
+        internal static object Call(string name, Dictionary<string,object> args, ChatPrompts prompts)
         {
             switch (name)
             {
@@ -65,21 +57,22 @@ namespace PrintRx
                     report.SetInventory(QueueInventory.Read());
                     return new { report.CapturedUtc, report.Mode, report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus,
                         report.VisibleQueueCount, Queues = report.Queues.Select(q => new { q.QueueKey, q.Status, q.QueuedJobs, q.Driver, q.Port }).ToArray() };
-                case "send_test_page": return Test((string)args["queue_key"]);
+                case "send_test_page": return Test((string)args["queue_key"], prompts);
                 case "restart_printing":
                     if (Program.IsAdministrator()) throw new InvalidDataException("Use Restart printing in Technician Diagnostics to capture evidence before restarting.");
-                    Confirm("Restart printing for every printer on this PC? Waiting jobs may resume.");
-                    return new { observation = Desktop.RestartAsStaff() };
+                    prompts.Confirm("Restart printing for every printer on this PC? Waiting jobs may resume.");
+                    return new { observation = Desktop.RestartAsStaff(prompts.Token) };
                 case "compare_cases":
-                    var baseline = PickCase("Choose the baseline to share with ChatGPT");
-                    var incident = PickCase("Choose the incident to share with ChatGPT");
+                    var baseline = PickCase(prompts, "Choose the baseline to share with ChatGPT");
+                    var incident = PickCase(prompts, "Choose the incident to share with ChatGPT");
                     var diff = CaseComparison.Compare(baseline, baseline.Captures.Last(), incident, incident.Captures.Last());
                     return new { baseline = baseline.Captures.Last(), incident = incident.Captures.Last(), diff.CaptureTimes, diff.Rows };
                 case "start_capture":
-                    var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx", "PrintRx.exe");
-                    if (!File.Exists(installed)) throw new InvalidDataException(@"Ask IT to install the signed app at C:\Program Files\PrintRx\PrintRx.exe for technician captures.");
+                    string installed = Program.InstalledPath;
+                    if (!File.Exists(installed) || !Program.IsAdminControlled(installed))
+                        throw new InvalidDataException(@"Ask IT to install the signed app at C:\Program Files\PrintRx\PrintRx.exe for technician captures.");
                     string kind = (string)args["kind"];
-                    Confirm("Open PrintRx as a technician to prepare a " + kind + " capture?");
+                    prompts.Confirm("Open PrintRx as a technician to prepare a " + kind + " capture?");
                     using (Process.Start(new ProcessStartInfo(installed, "--prepare-" + kind) {
                         WorkingDirectory = Environment.SystemDirectory, UseShellExecute = true, Verb = "runas" })) { }
                     return new { prepared = kind, next = "Choose the printer and start the capture in the Technician window." };
@@ -87,27 +80,23 @@ namespace PrintRx
             }
         }
 
-        static SavedCase PickCase(string title)
+        static SavedCase PickCase(ChatPrompts prompts, string title)
         {
-            var dialog = new OpenFileDialog { Title = title, Filter = "PrintRx case (ZIP or case.json)|*.zip;case.json", CheckFileExists = true };
-            if (dialog.ShowDialog() != true) throw new OperationCanceledException();
-            return new SavedCase(dialog.FileName);
+            return new SavedCase(prompts.OpenFile(title, "PrintRx case (ZIP or case.json)|*.zip;case.json"));
         }
 
-        static object Test(string key)
+        static object Test(string key, ChatPrompts prompts)
         {
             var printer = QueueInventory.Read().Printers.FirstOrDefault(p => p.Reading.QueueKey == key);
             if (printer == null) throw new InvalidDataException("Queue unavailable. Refresh printer_status and choose a current queue key.");
-            Confirm("Send one test page to " + printer.Name + " and return the observations to this chat?");
+            prompts.Confirm("Send one test page to " + printer.Name + " and return the observations to this chat?");
             string pdf = null;
             if (string.Equals(printer.Reading.Driver, "Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase))
-            {
-                var dialog = new SaveFileDialog { Title = "Save the PrintRx test page", FileName = "PrintRx-test.pdf", Filter = "PDF|*.pdf" };
-                if (dialog.ShowDialog() != true) throw new OperationCanceledException();
-                pdf = dialog.FileName;
-            }
+                pdf = prompts.SaveFile("Save the PrintRx test page", "PrintRx-test.pdf", "PDF|*.pdf");
             var trace = new JobTrace(printer.Name, Program.IsAdministrator() ? "Technician" : "Staff") { DriverBeforeTest = printer.Reading.Driver };
-            JobTrace.RunWorker(printer.Name, pdf, trace.Record);
+            // Leave time to answer the host before its own timeout. A late page can still print.
+            int limit = (int)Math.Max(3000, prompts.Remaining.TotalMilliseconds - 2000);
+            JobTrace.RunWorker(printer.Name, pdf, trace.Record, limit);
             return new { trace.QueueKey, trace.DriverBeforeTest, finding = trace.Finding(), nextChecks = trace.NextChecks(),
                 stages = trace.Pipeline(), trace.PhysicalResult };
         }

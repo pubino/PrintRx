@@ -1,6 +1,6 @@
 # Use the GUI or console
 
-These workflows are available in the **PrintRx v0.3.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
+These workflows are available in the **PrintRx v0.4.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
 
 ```powershell
 Start-Process .\PrintRx.exe -ArgumentList '--console staff' -NoNewWindow -Wait
@@ -36,7 +36,7 @@ Use the following Windows PowerShell commands with PrintRx.exe. The pipeline wai
 .\PrintRx.exe --cli test-page --printer 'Microsoft Print to PDF' --pdf .\page.pdf --out .\test.json | Out-Host
 ```
 
-Use the printer name shown by **status**. For a physical printer, omit `--pdf`. Use new filenames for test outputs. JSON reports use queue identifiers and omit document names. Unattended tests leave the physical result unchecked. To record observed output, use the interactive test workflow.
+Use the printer name shown by **status**. For a physical printer, omit `--pdf`. Use new filenames for every output. The command line and console refuse to replace an existing file and return **1**. JSON reports use queue identifiers and omit document names. Unattended tests leave the physical result unchecked. To record observed output, use the interactive test workflow.
 
 Run the following as a technician. `--trace` exports the same job trace as the GUI. `captures` lists valid capture names. Each case input can be a directory, its `case.json`, or an exported ZIP. Omitting a capture name selects the latest capture on that side.
 

@@ -35,7 +35,7 @@ jobs:
           assets=(--pattern PrintRx.exe --pattern PrintRx-plugin.zip)
           if [[ "$TAG" =~ ^v0\.[12]\. ]]; then assets=(--pattern Printenician.exe); fi
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" "${assets[@]}" --pattern SHA256SUMS.txt --dir candidate
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: draft-assets
           path: candidate
@@ -47,10 +47,10 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: github.event_name == 'workflow_dispatch' && inputs.draft
         with:
           name: draft-assets

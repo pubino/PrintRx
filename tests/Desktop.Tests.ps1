@@ -1,13 +1,41 @@
 #requires -version 5.1
-param([switch] $TestApprovedPublisher)
+# -TestApprovedPublisher, -TestImpostorPublisher and -TestPrinterConnection change certificate
+# stores and printer sharing on the test PC and restore them on exit. Use an isolated Windows account.
+param([switch] $TestApprovedPublisher, [switch] $TestImpostorPublisher, [switch] $TestPrinterConnection)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Add-Type -AssemblyName PresentationFramework
 $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $root 'build\PrintRx.exe'))
 $passed = 0
+$skipped = [Collections.Generic.List[string]]::new()
+$failures = [Collections.Generic.List[string]]::new()
+# CI sets PRINTRX_TEST_CONTINUE=1 so one run reports every failed check. Errors that are not
+# check failures still stop the suite.
+$continueOnFailure = $env:PRINTRX_TEST_CONTINUE -eq '1'
 function Check($Value, $Message) {
-    if (!$Value) { throw $Message }
+    # Print first: a cleanup error in an enclosing finally block replaces the thrown message.
+    if (!$Value) {
+        Write-Host "FAILED: $Message"
+        if (!$continueOnFailure) { throw $Message }
+        $script:failures.Add($Message)
+        return
+    }
     $script:passed++
+}
+function Skip($Message) { $script:skipped.Add($Message); Write-Warning "Skipped: $Message" }
+$identityEku = '1.3.6.1.4.1.311.97.762448564.463778373.833833179.27142189'
+function New-TestCertificate($Subject, [string[]]$Usages, $NotBefore, $NotAfter) {
+    New-SelfSignedCertificate -Type Custom -Subject $Subject -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 2048 `
+        -KeyUsage DigitalSignature -KeySpec Signature -NotBefore $NotBefore -NotAfter $NotAfter `
+        -TextExtension @("2.5.29.37={text}$($Usages -join ',')")
+}
+function Set-StoreCertificate($Name, $Location, $Certificate, [switch]$Remove) {
+    $store = [Security.Cryptography.X509Certificates.X509Store]::new($Name, $Location)
+    $store.Open('ReadWrite')
+    try {
+        $public = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
+        if ($Remove) { $store.Remove($public) } else { $store.Add($public) }
+    } finally { $store.Close() }
 }
 function Save-View($window, $file) {
     $view = $window.Content
@@ -119,22 +147,64 @@ foreach ($admin in $false,$true) {
     } finally { $window.Close() }
 }
 # Exercise the staff button without putting an interactive Windows consent prompt on a CI runner.
+# Elevating a copy in a folder the staff account can write would let code running as staff
+# replace the binary a technician approves. The build folder belongs to the runner account.
 $ctor = [PrintRx.Desktop].GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0]
-foreach ($cancel in $false,$true) {
+$installDir = Join-Path $env:ProgramFiles 'PrintRx'
+# Windows PowerShell wraps Join-Path output in PSObject, which MethodInfo.Invoke cannot convert.
+$installed = [string](Join-Path $installDir 'PrintRx.exe')
+$createdInstall = !(Test-Path -LiteralPath $installed)
+function Invoke-RoleSwitch($cancel) {
     $observed = [Collections.Generic.List[Diagnostics.ProcessStartInfo]]::new()
     $launch = [Action[Diagnostics.ProcessStartInfo]]{
         param($request)
         $observed.Add($request)
         if ($cancel) { throw [ComponentModel.Win32Exception]::new(1223) }
-    }
+    }.GetNewClosure()
     $ui = $ctor.Invoke(@($false,$false,$launch))
     $window = $ui.Window
     $window.Show()
     try {
         $window.FindName('Role').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-        Check ($observed.Count -eq 1 -and $observed[0].Verb -eq 'runas' -and $observed[0].UseShellExecute -and $observed[0].FileName -eq $assembly.Location) 'Staff requests Windows elevation for this executable'
-        Check ($window.IsVisible -eq $cancel) 'Staff closes only after a successful launch'
+        return @{ Requests = @($observed); Visible = $window.IsVisible; Status = $window.FindName('Status').Text }
     } finally { if ($window.IsVisible) { $window.Close() } }
+}
+if ($createdInstall) {
+    $result = Invoke-RoleSwitch $false
+    Check ($result.Requests.Count -eq 0 -and $result.Visible -and $result.Status -like '*Program Files\PrintRx*') "Staff never elevates a copy outside an administrator-controlled folder ($($result.Requests.FileName))"
+} else { Skip "An existing $installed hides the unprotected-copy refusal." }
+try {
+    if ($createdInstall) {
+        $null = [IO.Directory]::CreateDirectory($installDir)
+        Copy-Item -LiteralPath $assembly.Location -Destination $installed
+    }
+    foreach ($cancel in $false,$true) {
+        $result = Invoke-RoleSwitch $cancel
+        Check ($result.Requests.Count -eq 1 -and $result.Requests[0].Verb -eq 'runas' -and $result.Requests[0].UseShellExecute -and $result.Requests[0].FileName -eq $installed) 'Staff elevates the protected Program Files copy'
+        Check ($result.Visible -eq $cancel) 'Staff closes only after a successful launch'
+    }
+    # Location alone is not enough: an IT folder under Program Files can still grant Users write access.
+    $programType = $assembly.GetType('PrintRx.Program')
+    $controlled = $programType.GetMethod('IsAdminControlled',$flags)
+    $target = $programType.GetMethod('ElevationTarget',$flags,$null,[type[]]@([string],[string]),$null)
+    $open = [string](Join-Path $env:ProgramFiles ('PrintRx-QA-' + [guid]::NewGuid().ToString('N')))
+    try {
+        $null = [IO.Directory]::CreateDirectory($open)
+        Copy-Item -LiteralPath $assembly.Location -Destination (Join-Path $open 'PrintRx.exe')
+        $acl = Get-Acl -LiteralPath $open
+        $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($users,'Modify','ContainerInherit,ObjectInherit','None','Allow'))
+        Set-Acl -LiteralPath $open -AclObject $acl
+        Check (!$controlled.Invoke($null,@($assembly.Location))) 'A build folder owned by the signed-in account is not administrator-controlled'
+        Check ($controlled.Invoke($null,@($installed))) 'The Program Files installation is administrator-controlled'
+        Check (!$controlled.Invoke($null,@([string](Join-Path $open 'PrintRx.exe')))) 'A Program Files folder that grants Users write access is rejected'
+        Check ($target.Invoke($null,@($installed,[string](Join-Path $open 'missing.exe'))) -eq $installed) 'A protected running copy elevates itself'
+        $reason = ''
+        try { $null = $target.Invoke($null,@($assembly.Location,[string](Join-Path $open 'PrintRx.exe'))) } catch { $reason = $_.Exception.GetBaseException().Message }
+        Check ($reason -like '*Program Files\PrintRx*') 'No protected copy means no elevation request'
+    } finally { Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue }
+} finally {
+    if ($createdInstall) { Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 # Exercise the same bounded printer worker as Staff. An empty inventory is valid on a printerless PC.
 $inventoryType = $assembly.GetType('PrintRx.QueueInventory')
@@ -142,6 +212,50 @@ $inventory = $inventoryType.GetMethod('Read',$flags).Invoke($null,@())
 $instanceFlags = [Reflection.BindingFlags]'Instance,NonPublic'
 $state = $inventoryType.GetField('State',$instanceFlags).GetValue($inventory)
 Check ($state -eq 'OK') "Live staff queue worker completed ($state)"
+# The technician list must keep machine queues even when the print system stalls, and add
+# per-user connections it reports without duplicating a queue both sources list.
+$merged = $inventoryType.GetMethod('Merge',$flags).Invoke($null,@([string[]]@('Local B','local a'),[string[]]@('\\srv\Front','LOCAL B','')))
+Check ($merged.Count -eq 3 -and $merged -ccontains 'local a' -and $merged -ccontains 'Local B' -and $merged -ccontains '\\srv\Front') "Technician queue list merges both sources once ($($merged -join '; '))"
+# Per-user printer connections come from the print system and have no entry under
+# HKLM\...\Print\Printers, so the technician picker used to omit them. Staff inventory also
+# used the server-side short name, which cannot address a connection for a test page.
+if ($TestPrinterConnection) {
+    $share = 'PrintRxQA' + [guid]::NewGuid().ToString('N').Substring(0,8)
+    # Microsoft Print to PDF cannot be shared (0x80070bce), so share a temporary queue that uses
+    # the inbox IPP class driver on the PORTPROMPT: port. It never sends a job anywhere.
+    $hostQueue = $share + '-host'
+    $connection = $null
+    try {
+        $driver = 'Microsoft IPP Class Driver'
+        if (!(Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $driver }
+        Add-Printer -Name $hostQueue -DriverName $driver -PortName 'PORTPROMPT:' -Shared -ShareName $share
+        # The print router rejects "localhost" as a server name, so connect through the computer name.
+        Add-Printer -ConnectionName "\\$env:COMPUTERNAME\$share"
+        $connection = @(Get-Printer | Where-Object { $_.Type -eq 'Connection' -and $_.Name -like "*\$hostQueue" })[0].Name
+        if (!$connection) { throw 'Windows listed no connection after Add-Printer.' }
+    } catch { Skip "Loopback printer connection unavailable: $($_.Exception.Message)" }
+    try {
+        if ($connection) {
+            $read = $inventoryType.GetMethod('Read',$flags).Invoke($null,@())
+            $names = @($inventoryType.GetField('Printers',$instanceFlags).GetValue($read) | ForEach-Object { $_.GetType().GetField('Name',$instanceFlags).GetValue($_) })
+            Check ($names -contains $connection) "Printer inventory names the connection $connection ($($names -join '; '))"
+            $tech = [PrintRx.Desktop]::new($true)
+            $techWindow = $tech.Window
+            $techWindow.Show()
+            try {
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                while (@($techWindow.FindName('Queue').Items) -notcontains $connection -and $timer.Elapsed.TotalSeconds -lt 30) {
+                    $techWindow.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+                    Start-Sleep -Milliseconds 50
+                }
+                Check (@($techWindow.FindName('Queue').Items) -contains $connection) "Technician printer list includes network connections ($(@($techWindow.FindName('Queue').Items) -join '; '))"
+            } finally { $techWindow.Close() }
+        }
+    } finally {
+        if ($connection) { Remove-Printer -Name $connection -ErrorAction SilentlyContinue }
+        Remove-Printer -Name $hostQueue -ErrorAction SilentlyContinue
+    }
+}
 $reportType = $assembly.GetType('PrintRx.StaffReport')
 $staffReport = $reportType.GetMethod('ReadSystem',$flags).Invoke($null,@('Staff'))
 $readingType = $assembly.GetType('PrintRx.PrinterReading')
@@ -157,7 +271,7 @@ try {
         $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))
         try { $data = $serializer.ReadObject($stream) } finally { $stream.Dispose() }
         $reportType.GetMethod('SetInventory',$instanceFlags).Invoke($staffReport,@($data))
-        $reportType.GetMethod('Export',$instanceFlags).Invoke($staffReport,@($exportPath))
+        $reportType.GetMethod('Export',$instanceFlags).Invoke($staffReport,@($exportPath,$true))
         $saved = [IO.File]::ReadAllText($exportPath)
         $doc = $saved | ConvertFrom-Json
         Check ($doc.Mode -eq 'Staff' -and $doc.PrintSpooler -and $doc.OperationalLog -and $doc.Version -and $doc.CapturedUtc) 'Export identifies capture time, role, build, and independent system reads'
@@ -250,7 +364,7 @@ try {
         Check ($staffWindow.FindName('StaffTestResult').IsVisible -and !$staffWindow.FindName('TraceSteps').IsVisible) 'Staff records the page result without the technician timeline'
         $file=[IO.Path]::GetTempFileName()
         try {
-            $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file))
+            $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file,$true))
             $saved=[IO.File]::ReadAllText($file) | ConvertFrom-Json
             Check ($saved.TestPage.DriverBeforeTest -eq 'Synthetic driver A') 'Report identifies the driver observed before the A/B test'
             Check ($saved.TestPage.PhysicalResult -eq 'No page observed' -and $saved.TestPage.Steps.Count -gt 0) 'Staff report includes test evidence and physical outcome'
@@ -309,7 +423,7 @@ try {
     $window.FindName('TestOutcome').SelectedIndex = 3
     $tracePath = [IO.Path]::GetTempFileName()
     try {
-        $trace.GetType().GetMethod('Export',$instanceFlags).Invoke($trace,@($tracePath))
+        $trace.GetType().GetMethod('Export',$instanceFlags).Invoke($trace,@($tracePath,$true))
         $raw = [IO.File]::ReadAllText($tracePath)
         $savedTrace = $raw | ConvertFrom-Json
         Check ($raw -notlike '*missing-synthetic-printer*' -and $savedTrace.Steps.Count -eq $steps.Count -and $savedTrace.QueueKey -and $savedTrace.PhysicalResult -eq 'No page observed') 'Trace exports observations and the separate operator result using a queue key'
@@ -427,10 +541,36 @@ try {
     $preview = & (Join-Path $root 'desktop/Capture.ps1') --dry-run
     Check ($preview -like 'Preview:*' -and !(Test-Path -LiteralPath $dir)) 'Desktop preview performs zero writes'
 
+    # A crash or forced close used to leave each extracted script kit in Program Files.
+    # Extraction removes kits whose owner process has exited and keeps kits still in use,
+    # folders that are still being created, and folders PrintRx did not name.
+    $kitType = $assembly.GetType('PrintRx.Kit')
+    $owner = '.printrx-kit-owner'
+    $ended = Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) 'cmd.exe') -ArgumentList '/d','/c','exit' -WindowStyle Hidden -PassThru
+    $ended.WaitForExit()
+    $self = Get-Process -Id $PID
+    $fixtures = @{}
+    foreach ($name in 'abandoned','legacy','active','fresh','unrelated') {
+        $folder = Join-Path $env:ProgramFiles ($(if ($name -eq 'unrelated') { 'PrintRx-keep-' } else { 'PrintRx-' }) + [guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($folder)
+        [IO.File]::WriteAllText((Join-Path $folder 'Capture.ps1'), '# synthetic kit file')
+        if ($name -eq 'abandoned') { [IO.File]::WriteAllText((Join-Path $folder $owner), "$($ended.Id) $($ended.StartTime.ToUniversalTime().Ticks)") }
+        if ($name -eq 'active') { [IO.File]::WriteAllText((Join-Path $folder $owner), "$PID $($self.StartTime.ToUniversalTime().Ticks)") }
+        if ($name -in 'legacy','unrelated','abandoned') { [IO.Directory]::SetCreationTimeUtc($folder, [datetime]::UtcNow.AddDays(-2)) }
+        $fixtures[$name] = $folder
+    }
+    $ended.Dispose()
     # Use the GUI worker itself. Declining a locally restricted session must
     # produce no case, and accepting it must preserve the original policy evidence.
-    $kit = $assembly.GetType('PrintRx.Kit').GetMethod('Extract', $flags).Invoke($null, @())
+    $kit = $kitType.GetMethod('Extract', $flags).Invoke($null, @())
     try {
+        try {
+            Check (!(Test-Path -LiteralPath $fixtures.abandoned) -and !(Test-Path -LiteralPath $fixtures.legacy)) 'Extraction removes kits left by an interrupted session'
+            Check ((Test-Path -LiteralPath $fixtures.active) -and (Test-Path -LiteralPath $fixtures.fresh) -and (Test-Path -LiteralPath $fixtures.unrelated)) 'Cleanup keeps kits in use, kits being created, and other folders'
+            Check ((Get-Content -LiteralPath (Join-Path $kit $owner)) -eq "$PID $($self.StartTime.ToUniversalTime().Ticks)") 'Each kit records its owner process'
+        } finally {
+            foreach ($folder in $fixtures.Values) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        }
         $worker = Join-Path $kit 'desktop\Capture.ps1'
         Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
         $run = $workerType.GetMethod('Run', $flags)
@@ -462,7 +602,32 @@ try {
             $questions.Add($q)
             return ($q -like 'policy *' -or ($q -like 'publisher *' -and $added.Thumbprint -contains $q.Substring(10)))
         }
-        $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $allowKnown))
+        # Trusted Signing certificates last a few days, so every release can add one to
+        # Trusted Publishers. Approving a new one removes expired certificates for the same
+        # verified identity and leaves every other certificate alone.
+        $trustFixtures = @{}
+        if ($TestApprovedPublisher) {
+            $past = (Get-Date).AddDays(-3); $expired = (Get-Date).AddDays(-1); $future = (Get-Date).AddDays(3)
+            $trustFixtures.stale = New-TestCertificate 'CN=Princeton University' @('1.3.6.1.5.5.7.3.3',$identityEku) $past $expired
+            $trustFixtures.current = New-TestCertificate 'CN=Princeton University' @('1.3.6.1.5.5.7.3.3',$identityEku) $past $future
+            $trustFixtures.other = New-TestCertificate 'CN=Princeton University' @('1.3.6.1.5.5.7.3.3') $past $expired
+            foreach ($cert in $trustFixtures.Values) {
+                Set-StoreCertificate TrustedPublisher CurrentUser $cert
+                Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)"
+            }
+        }
+        try {
+            $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $allowKnown))
+            if ($TestApprovedPublisher -and !$added.Count) { Skip 'The signing certificates were already trusted, so no approval could prune expired ones.' }
+            elseif ($TestApprovedPublisher) {
+                $trusted = 'Cert:\CurrentUser\TrustedPublisher\'
+                Check (!(Test-Path -LiteralPath ($trusted + $trustFixtures.stale.Thumbprint))) 'Approving a new signing certificate removes an expired one for the same identity'
+                Check ((Test-Path -LiteralPath ($trusted + $trustFixtures.current.Thumbprint)) -and (Test-Path -LiteralPath ($trusted + $trustFixtures.other.Thumbprint))) 'Pruning keeps unexpired certificates and other identities'
+                Check (@($added | Where-Object { !(Test-Path -LiteralPath ($trusted + $_.Thumbprint)) }).Count -eq 0) 'Certificates used by this release stay trusted even after they expire'
+            }
+        } finally {
+            foreach ($cert in $trustFixtures.Values) { Set-StoreCertificate TrustedPublisher CurrentUser $cert -Remove }
+        }
         Check ($questions.Count -eq (1 + $added.Count) -and $questions[0] -like 'policy *') 'Consent applies only to the capture process'
         Check ((Get-ExecutionPolicy) -eq 'Restricted') 'Parent policy stays restricted'
         if ($TestApprovedPublisher) {
@@ -489,6 +654,45 @@ try {
             $native = $assembly.GetType('PrintRx.TechnicianTools').GetMethod('NativeSample',$flags).Invoke($null,@($kit.PSObject.BaseObject))
             Check ($native -match 'USB print monitor' -and $native -match 'Print Spooler status') 'Native GUI worker uses the embedded kit without PowerShell'
         }
+        if ($TestImpostorPublisher) {
+            # A valid, timestamped signature from a trusted certificate that only borrows the
+            # publisher name must never run. The second fixture also copies the verified identity
+            # usage, so the issuing Microsoft Trusted Signing CA must be checked as well.
+            $env:PSExecutionPolicyPreference = 'AllSigned'
+            $env:PRINTRX_STEP = '9'
+            $env:PRINTRX_ACTION = 'observation'
+            $env:PRINTRX_PREVIOUS = ''
+            $body = (Get-Content -Raw -LiteralPath (Join-Path $root 'desktop/Capture.ps1')) -replace '(?s)# SIG # Begin signature block.*$',''
+            foreach ($usages in @('1.3.6.1.5.5.7.3.3'), @('1.3.6.1.5.5.7.3.3',$identityEku)) {
+                $impostor = New-TestCertificate 'CN=Princeton University' $usages (Get-Date).AddDays(-1) (Get-Date).AddDays(2)
+                try {
+                    Set-StoreCertificate Root LocalMachine $impostor
+                    Set-StoreCertificate TrustedPublisher LocalMachine $impostor
+                    [IO.File]::WriteAllText($worker, $body)
+                    $null = Set-AuthenticodeSignature -LiteralPath $worker -Certificate $impostor -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+                    $fixture = Get-AuthenticodeSignature -LiteralPath $worker
+                    if ($fixture.Status -ne 'Valid' -or !$fixture.TimeStamperCertificate) { throw "Impostor fixture is not a valid timestamped signature ($($fixture.Status))." }
+                    $questions.Clear()
+                    $reason = ''
+                    try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $allowKnown)) }
+                    catch { $reason = $_.Exception.GetBaseException().Message }
+                    Check ($reason -like '*could not verify*Capture.ps1*' -and $questions.Count -eq 0) "A trusted look-alike signer is rejected before any prompt ($($usages -join ', '): $reason)"
+                    $reason = ''
+                    # The release script is unsigned, so lift the AllSigned capture policy while it runs.
+                    $policy = $env:PSExecutionPolicyPreference
+                    $env:PSExecutionPolicyPreference = 'Bypass'
+                    try { $null = & (Join-Path $root 'scripts/Test-ReleaseSignature.ps1') -File $worker } catch { $reason = $_.Exception.Message }
+                    finally { $env:PSExecutionPolicyPreference = $policy }
+                    Check ($reason -like '*Unexpected publisher*') "Release verification rejects the look-alike signer ($reason)"
+                } finally {
+                    Set-StoreCertificate Root LocalMachine $impostor -Remove
+                    Set-StoreCertificate TrustedPublisher LocalMachine $impostor -Remove
+                    Set-StoreCertificate TrustedPublisher CurrentUser $impostor -Remove
+                    Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($impostor.Thumbprint)" -ErrorAction SilentlyContinue
+                }
+            }
+            Check (!(Test-Path -LiteralPath (Join-Path $dir '009-observation.json'))) 'No look-alike capture ran'
+        }
         # Damage only the test extraction and verify the error reaches the desktop before execution.
         [IO.File]::AppendAllText($worker, '# altered')
         $env:PSExecutionPolicyPreference = 'AllSigned'
@@ -496,7 +700,10 @@ try {
         try { $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline)) }
         catch { $reason = $_.Exception.GetBaseException().Message }
         Check ($reason -like '*could not verify*Capture.ps1*') 'Invalid signatures return an actionable error'
-    } finally { Remove-Item -LiteralPath $kit -Recurse -Force }
+    } finally {
+        $kitType.GetMethod('Release', $flags).Invoke($null, @($kit.PSObject.BaseObject))
+        Check (!(Test-Path -LiteralPath $kit)) 'Releasing a kit removes its extracted scripts'
+    }
     $case = Get-Content -Raw -LiteralPath (Join-Path $dir 'case.json') | ConvertFrom-Json
     $sample = Get-Content -Raw -LiteralPath (Join-Path $dir '001-healthy.json') | ConvertFrom-Json
     Check ($case.Onset -eq 'None') 'A healthy case never records a stale fault onset'
@@ -513,5 +720,7 @@ try {
     }
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 }
+if ($failures.Count) { throw "$($failures.Count) desktop checks failed: $($failures -join ' | ')" }
 if (!$passed) { throw 'No desktop checks ran' }
-Write-Output "$passed Windows desktop checks passed, 0 skipped."
+foreach ($reason in $skipped) { Write-Output "Skipped: $reason" }
+Write-Output "$passed Windows desktop checks passed, $($skipped.Count) skipped."

@@ -28,7 +28,7 @@ Download **PrintRx-plugin.zip** from the same release to check printer status, s
 
 Select **Open printers** to inspect the queue in Windows. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
 
-**IT** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Technician mode opens on **Diagnostics**. Choose the printer above the tabs. For a healthy baseline, leave **Fault first noticed** at **None**. For an incident, choose an onset or explicitly select **Unknown**.
+**IT** Install a verified copy at `C:\Program Files\PrintRx\PrintRx.exe`. Select **Staff** in the header to request Technician mode through Windows. PrintRx elevates only that installed copy, never a copy in a user-writable folder such as Downloads or your profile. You can also launch it with **Run as administrator**. Technician mode opens on **Diagnostics**. Choose the printer above the tabs. For a healthy baseline, leave **Fault first noticed** at **None**. For an incident, choose an onset or explicitly select **Unknown**.
 
 | Goal | What to do |
 | --- | --- |

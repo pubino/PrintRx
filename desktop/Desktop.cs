@@ -6,15 +6,17 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 [assembly: AssemblyProduct("PrintRx")]
 
 namespace PrintRx
@@ -36,7 +38,7 @@ namespace PrintRx
             }
             if (args.Length == 1 && args[0] == "--mcp")
             {
-                McpServer.Start();
+                Environment.ExitCode = McpServer.Start();
                 return;
             }
             bool prepare = args.Length == 1 && (args[0] == "--prepare-healthy" || args[0] == "--prepare-incident");
@@ -60,6 +62,63 @@ namespace PrintRx
         {
             using (var identity = WindowsIdentity.GetCurrent())
                 return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        internal static string InstalledPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx", "PrintRx.exe"); }
+        }
+
+        internal const string ElevationRefusal = @"Technician mode opens only from a copy that IT controls. Ask IT to install PrintRx at C:\Program Files\PrintRx\PrintRx.exe, or right-click an IT-controlled copy and choose Run as administrator.";
+
+        // Choose the executable a technician approves in the Windows elevation prompt. A copy that
+        // the signed-in account can replace would let code running as that account become administrator.
+        internal static string ElevationTarget() { return ElevationTarget(typeof(Program).Assembly.Location, InstalledPath); }
+
+        internal static string ElevationTarget(string current, string installed)
+        {
+            if (IsAdminControlled(current)) return current;
+            if (File.Exists(installed) && IsAdminControlled(installed)) return installed;
+            throw new UnauthorizedAccessException(ElevationRefusal);
+        }
+
+        static readonly SecurityIdentifier[] Trusted = {
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464") // TrustedInstaller
+        };
+
+        const FileSystemRights Mutating = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteExtendedAttributes |
+            FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.WriteAttributes | FileSystemRights.Delete |
+            FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+        // True when only SYSTEM, Administrators and TrustedInstaller own or can change the file
+        // and every folder above it, excluding the volume root. Folder location alone is not
+        // enough because IT can grant Users write access below Program Files.
+        internal static bool IsAdminControlled(string path)
+        {
+            try
+            {
+                var file = new FileInfo(Path.GetFullPath(path));
+                if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if (!Protected(file.GetAccessControl())) return false;
+                for (var dir = file.Directory; dir != null && dir.Parent != null; dir = dir.Parent)
+                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0 || !Protected(dir.GetAccessControl())) return false;
+                return true;
+            }
+            catch (Exception) { return false; } // Unknown ownership or access is never treated as protected.
+        }
+
+        static bool Protected(FileSystemSecurity security)
+        {
+            var owner = (SecurityIdentifier)security.GetOwner(typeof(SecurityIdentifier));
+            if (!Trusted.Contains(owner)) return false;
+            foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.AccessControlType != AccessControlType.Allow || (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if ((rule.FileSystemRights & Mutating) != 0 && !Trusted.Contains((SecurityIdentifier)rule.IdentityReference)) return false;
+            }
+            return true;
         }
     }
 
@@ -187,14 +246,14 @@ namespace PrintRx
             Window.Closed += delegate
             {
                 report = null;
-                if (kit != null) { try { Directory.Delete(kit, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+                try { Kit.Release(kit); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             };
             UpdateControls();
         }
 
         static ProcessStartInfo ElevationRequest()
         {
-            return new ProcessStartInfo(typeof(Desktop).Assembly.Location) {
+            return new ProcessStartInfo(Program.ElevationTarget()) {
                 UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
             };
         }
@@ -280,16 +339,40 @@ namespace PrintRx
             RefreshDiagnostics(PrinterReading.Key(selected));
         }
 
-        void RefreshQueues()
+        const string WholePc = "Whole PC / missing printer";
+        int queueRefresh;
+        Dictionary<string, string> queueDrivers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Task queueLoad = Task.FromResult(0);
+
+        // Show registered queues at once, then add per-user connections from the print system.
+        // A stalled print provider delays only the second step and never blocks the window.
+        Task RefreshQueues()
         {
-            if (!technician) return;
-            var names = new List<string> { "Whole PC / missing printer" };
-            using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Print\Printers"))
-            {
-                if (key != null) { var queues = key.GetSubKeyNames(); Array.Sort(queues, StringComparer.CurrentCultureIgnoreCase); names.AddRange(queues); }
-            }
-            Combo("Queue").ItemsSource = names;
-            Combo("Queue").SelectedIndex = names.Count == 2 ? 1 : 0;
+            if (!technician) return queueLoad;
+            var registered = QueueInventory.Registered();
+            ShowQueues(QueueInventory.Merge(registered, new string[0]), false);
+            int generation = ++queueRefresh;
+            queueLoad = Task.Run(() => QueueInventory.Read()).ContinueWith(read => Window.Dispatcher.InvokeAsync(delegate {
+                if (generation != queueRefresh || !technician) return;
+                var printers = read.Result.Printers;
+                queueDrivers = printers.Where(p => p.Reading != null && p.Reading.Driver != null)
+                    .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Reading.Driver, StringComparer.OrdinalIgnoreCase);
+                ShowQueues(QueueInventory.Merge(registered, printers.Select(p => p.Name)), true);
+            }).Task).Unwrap();
+            return queueLoad;
+        }
+
+        void ShowQueues(string[] found, bool keepSelection)
+        {
+            var combo = Combo("Queue");
+            string selected = keepSelection && combo.SelectedIndex > 0 ? combo.SelectedItem as string : null;
+            var names = new List<string> { WholePc };
+            names.AddRange(found);
+            // An open case stays bound to its queue even if the queue disappears from both sources.
+            if (selected != null && !names.Contains(selected, StringComparer.OrdinalIgnoreCase)) names.Add(selected);
+            combo.ItemsSource = names;
+            if (selected != null) combo.SelectedItem = names.First(n => string.Equals(n, selected, StringComparison.OrdinalIgnoreCase));
+            else combo.SelectedIndex = names.Count == 2 ? 1 : 0;
         }
 
         void RefreshDiagnostics(string preferredKey = null)
@@ -368,7 +451,7 @@ namespace PrintRx
             var dialog = new SaveFileDialog { Title = "Save report for IT", Filter = "Printer status report (*.json)|*.json",
                 FileName = "PrintRx-status-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", DefaultExt = ".json" };
             if (dialog.ShowDialog(Window) != true) return;
-            report.Export(dialog.FileName);
+            report.Export(dialog.FileName, true);
             Status("Printer status report saved to " + dialog.FileName);
         }
 
@@ -496,8 +579,12 @@ namespace PrintRx
             var staffPrinter = Combo("StaffPrinter").SelectedItem as StaffPrinter;
             string driver = !technician && staffPrinter != null ? staffPrinter.Reading.Driver : null;
             if (technician)
+            {
                 using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Print\Printers\" + printer))
                     if (key != null) driver = key.GetValue("Printer Driver") as string;
+                // Network connections have no machine registration. Use the print system's reading.
+                if (driver == null) queueDrivers.TryGetValue(printer, out driver);
+            }
             if (string.Equals(driver, "Microsoft Print To PDF", StringComparison.OrdinalIgnoreCase))
             {
                 var dialog = new SaveFileDialog { Title = "Save test page PDF", Filter = "PDF file (*.pdf)|*.pdf", FileName = "PrintRx-test.pdf" };
@@ -563,7 +650,7 @@ namespace PrintRx
             var dialog = new SaveFileDialog { Title = "Save job trace", Filter = "Job trace (*.json)|*.json",
                 FileName = "PrintRx-trace-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json" };
             if (dialog.ShowDialog(Window) != true) return;
-            trace.Export(dialog.FileName);
+            trace.Export(dialog.FileName, true);
             Status("Job trace saved to " + dialog.FileName);
         }
 
@@ -600,7 +687,11 @@ namespace PrintRx
             Status("Select your printer and open its queue to check your waiting job.");
         }
 
-        internal static string RestartAsStaff()
+        internal static string RestartAsStaff() { return RestartAsStaff(CancellationToken.None); }
+
+        // The plugin passes its request deadline. The restart task keeps running in Windows even
+        // when this observation stops early.
+        internal static string RestartAsStaff(CancellationToken stop)
         {
             dynamic folder, task;
             DateTime last;
@@ -617,7 +708,8 @@ namespace PrintRx
             var timer = Stopwatch.StartNew();
             while (timer.Elapsed.TotalSeconds < 125)
             {
-                System.Threading.Thread.Sleep(1000);
+                if (stop.WaitHandle.WaitOne(1000))
+                    return "Restart requested. Windows had not confirmed it when this request's time ran out. Use printer_status in a moment to read the Print Spooler state, then check for waiting pages.";
                 task = folder.GetTask("PrintDr-RestartSpooler");
                 int result = task.LastTaskResult;
                 int state = task.State;
@@ -644,7 +736,7 @@ namespace PrintRx
         async Task AttachQueue()
         {
             if (current.Previous == null || !string.IsNullOrEmpty(current.Queue)) return;
-            RefreshQueues();
+            await RefreshQueues();
             var names = Combo("Queue").Items.Cast<string>().Skip(1).ToArray();
             Combo("Queue").SelectedIndex = 0;
             if (names.Length == 0) { Status("Windows still lists no printers. Try again after the queue reappears."); return; }
@@ -697,7 +789,9 @@ namespace PrintRx
                 ? "Windows restricts scripts on this PC. Use " + question.Substring(7) +
                   " for this operation? The setting expires when the operation finishes."
                 : "Windows verified the Princeton University signature. Add this signing certificate to your Windows account's Trusted Publishers? " +
-                  "This also approves other scripts signed with this certificate until you or IT remove it.\n\nCertificate thumbprint: " + question.Substring(10);
+                  "This also approves other scripts signed with this certificate until you or IT remove it.\n\n" +
+                  "PrintRx releases use short-lived certificates, so expect this question again after an update. " +
+                  "Approving removes expired Princeton University certificates that PrintRx added earlier.\n\nCertificate thumbprint: " + question.Substring(10);
             return MessageBox.Show(Window, message, policy ? "Allow printer diagnostics?" : "Trust Princeton University?",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
@@ -723,7 +817,7 @@ namespace PrintRx
         {
             var dialog = new SaveFileDialog { Filter = "ZIP archive|*.zip", FileName = "PrintRx-" + current.Id + ".zip" };
             if (dialog.ShowDialog(Window) != true) return;
-            current.Export(dialog.FileName);
+            current.Export(dialog.FileName, true);
             Status("Case ZIP saved to " + dialog.FileName);
         }
     }
@@ -733,13 +827,27 @@ namespace PrintRx
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool WritePrivateProfileString(string section, string key, string value, string file);
 
+        const string Owner = ".printrx-kit-owner";
+        static readonly System.Text.RegularExpressions.Regex KitName = new System.Text.RegularExpressions.Regex("^PrintRx-[0-9a-f]{32}$");
+
+        static string Root { get { return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles); } }
+
+        static string Identity(Process process)
+        {
+            return process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
+                process.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         internal static string Extract()
         {
+            RemoveAbandoned();
             // Only elevated tools need a script kit. Inherit the protected Program Files ACL.
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Root, "PrintRx-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
+                // Record the owner first so another instance never removes a kit in use.
+                using (var self = Process.GetCurrentProcess()) File.WriteAllText(Path.Combine(root, Owner), Identity(self));
                 var assembly = Assembly.GetExecutingAssembly();
                 foreach (string resource in assembly.GetManifestResourceNames())
                 {
@@ -756,6 +864,46 @@ namespace PrintRx
                 return root;
             }
             catch { Directory.Delete(root, true); throw; }
+        }
+
+        internal static void Release(string root)
+        {
+            if (!string.IsNullOrEmpty(root) && Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        // A crash or forced close skips Release. Remove kits whose owner process has exited, and
+        // unmarked kits from older versions once they are old enough not to be mid-extraction.
+        static void RemoveAbandoned()
+        {
+            string[] folders;
+            try { folders = Directory.GetDirectories(Root, "PrintRx-*"); }
+            catch (IOException) { return; }
+            catch (UnauthorizedAccessException) { return; }
+            foreach (string folder in folders)
+            {
+                try
+                {
+                    var info = new DirectoryInfo(folder);
+                    if (!KitName.IsMatch(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    string marker = Path.Combine(folder, Owner);
+                    bool abandoned = File.Exists(marker) ? !Running(File.ReadAllText(marker).Trim())
+                        : DateTime.UtcNow - info.CreationTimeUtc > TimeSpan.FromMinutes(10);
+                    if (abandoned) Directory.Delete(folder, true);
+                }
+                catch (IOException) { } // In use or already removed. Try again on the next extraction.
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        static bool Running(string owner)
+        {
+            string[] parts = owner.Split(' ');
+            int id;
+            if (parts.Length != 2 || !int.TryParse(parts[0], out id)) return false;
+            try { using (var process = Process.GetProcessById(id)) return Identity(process) == owner; }
+            catch (ArgumentException) { return false; }      // No process has this ID.
+            catch (InvalidOperationException) { return false; } // The process exited while reading it.
+            catch (Win32Exception) { return true; }          // Cannot read its start time. Assume it is in use.
         }
     }
 }

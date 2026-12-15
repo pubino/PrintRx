@@ -30,6 +30,11 @@ try {
     $r = Run ('--cli status --out "' + $file + '"')
     $report = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
     Check ($r.Code -eq 0 -and $r.Text -match 'Print Spooler:' -and $report.PrintSpooler -and $report.OperationalLog) 'Headless report retains independent service and history readings'
+    # Console and CLI outputs never replace an existing file. Only GUI save dialogs, which ask
+    # first, may overwrite. A repeated --out used to replace the earlier report silently.
+    $hash = (Get-FileHash -LiteralPath $file).Hash
+    $r = Run ('--cli status --out "' + $file + '"')
+    Check ($r.Code -eq 1 -and $r.Error -match 'already exists' -and (Get-FileHash -LiteralPath $file).Hash -eq $hash) "Status export refuses to replace an existing file (exit $($r.Code))"
     $r = Run '--cli test-page --printer'
     Check ($r.Code -ne 0 -and $r.Error -match 'missing' -and !$r.Text) 'Missing explicit printer fails before submission'
     $r = Run '--cli log invalid'
@@ -63,6 +68,16 @@ try {
     Check ($r.Code -eq 0) ("Compare exit and diagnostics: " + $r.Error)
     $row = (Get-Content -LiteralPath $diff -Raw | ConvertFrom-Json).Rows | Where-Object Field -eq 'Spooler state'
     Check ($r.Code -eq 0 -and $row.Result -eq 'Changed' -and $row.Baseline -eq 'Running' -and $row.Incident -eq 'Stopped') 'Export selected baseline against latest ZIP capture in the GUI direction'
+    Set-Content -LiteralPath $diff -Value 'earlier comparison'
+    $r = Run ('--cli compare --baseline "' + $case + '" --before 001-healthy.json --incident "' + $zip + '" --out "' + $diff + '"')
+    Check ($r.Code -eq 1 -and $r.Error -match 'already exists' -and (Get-Content -LiteralPath $diff) -eq 'earlier comparison') "Comparison export refuses to replace an existing file (exit $($r.Code))"
+    $saved = Join-Path $dir 'native.txt'
+    Set-Content -LiteralPath $saved -Value 'earlier native checks'
+    $r = Run '--console technician' ("N`r`n$saved`r`n`r`n")
+    Check ($r.Error -match 'already exists' -and (Get-Content -LiteralPath $saved) -eq 'earlier native checks') 'Console native checks refuse to replace an existing file'
+    $created = Join-Path $dir 'native-new.txt'
+    $r = Run '--console technician' ("N`r`n$created`r`n`r`n")
+    Check ((Get-Content -Raw -LiteralPath $created) -match 'Print Spooler status') 'Console native checks save to a new file'
 
     $native = & (Join-Path (Split-Path $PSScriptRoot) 'technician\Native Printer Checks.cmd') --sample
     Check ($LASTEXITCODE -eq 0 -and $native -match 'RPC service status' -and $native -match 'USB print monitor driver registration') 'Native sample executes without opening an interactive menu'

@@ -151,7 +151,7 @@ namespace PrintRx
             var dialog = new SaveFileDialog { Title = "Export comparison results", Filter = "Comparison report (*.json)|*.json",
                 FileName = "PrintRx-comparison.json", DefaultExt = ".json" };
             if (dialog.ShowDialog(window) != true) return;
-            try { displayed.Export(dialog.FileName); status.Text = "Comparison exported to " + dialog.FileName + Environment.NewLine + displayed.CaptureTimes; }
+            try { displayed.Export(dialog.FileName, true); status.Text = "Comparison exported to " + dialog.FileName + Environment.NewLine + displayed.CaptureTimes; }
             catch (Exception ex) { status.Text = ex.GetBaseException().Message; }
         }
 

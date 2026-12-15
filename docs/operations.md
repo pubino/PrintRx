@@ -16,7 +16,7 @@ Open **Technician** mode and select the **Advanced** tab.
 ## Enable the staff restart button
 
 1. On the target PC, run `whoami /user` in the **staff member’s normal session**. Copy the SID.
-2. IT can compare `Get-FileHash .\PrintRx.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open the **Advanced** tab.
+2. IT can compare `Get-FileHash .\PrintRx.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable at `%ProgramFiles%\PrintRx\PrintRx.exe`, run it as administrator, and open the **Advanced** tab.
 3. Enter the staff SID, choose **Set up staff restart…**, review the grant and confirm.
 4. Open the app normally as the staff member. On an idle PC, choose **Restart printing** and verify a one-page print on the expected paper. Repeat during an actual stall before expanding the pilot.
 
@@ -29,7 +29,7 @@ Staff GUI actions use Windows directly. Technician captures and restarts show co
 | Prompt or restriction | Action |
 | --- | --- |
 | Local Restricted policy | Review the offered process-only policy change. Choose **Yes** to use the displayed policy for this operation or **No** to cancel before collection or restart. |
-| PrintRx asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
+| PrintRx asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. PrintRx checks the publisher name, the Microsoft identity-verification issuer and the validated identity of the release. The signing service issues a new certificate every few days, so a later release can ask again. After each approval, PrintRx removes expired certificates of the same identity from **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
 | Invalid or missing signature on a release file | Download a fresh copy and check the publisher and checksum. |
 | Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, use **Advanced → Save native checks…**, or launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
