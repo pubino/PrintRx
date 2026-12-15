@@ -46,6 +46,9 @@ jobs:
       - name: Verify signed runtime scripts in the build
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\PrintRx.exe -EmbeddedOnly
+      - name: Test portable WinGet manifests and license notice
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: .\tests\WinGet.Tests.ps1
       - name: Exercise console and policy behavior
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\tests\Check.ps1

@@ -115,3 +115,19 @@ jobs:
               if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(5000)) { $process.Kill() } }
               $process.Dispose()
           }
+      - name: Generate WinGet manifests from the verified public executable
+        id: winget
+        if: (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && !inputs.draft)
+        shell: powershell
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if ([version]$env:RELEASE_TAG.Substring(1) -lt [version]'0.5.2') { return }
+          .\scripts\New-WinGetManifest.ps1 -Tag $env:RELEASE_TAG
+          'generated=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.winget.outputs.generated == 'true'
+        with:
+          name: WinGet-manifests
+          path: build/winget/
+          if-no-files-found: error
