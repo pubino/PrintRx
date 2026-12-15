@@ -124,13 +124,42 @@ namespace PrintRx
                 && !File.Exists(Path.Combine(Path.GetDirectoryName(path), "mcp.json"));
         }
 
-        internal static async Task Install(Version version)
+        // Keep one checksum-verified download in memory. No executable is written into
+        // the installation directory until the user explicitly approves installation.
+        internal sealed class Package
+        {
+            internal readonly Version Version;
+            internal readonly string Sums;
+            internal readonly byte[] Bytes;
+
+            internal Package(Version version, string sums, byte[] bytes)
+            {
+                CheckHash(sums, bytes);
+                Version = version;
+                Sums = sums;
+                Bytes = bytes;
+            }
+        }
+
+        static void RequireEligible(Version version)
         {
             if (!Enabled || version <= Current || !CanInstall(Executable, Program.IsAdministrator()))
                 throw new InvalidOperationException("Ask IT to update this copy of PrintRx.");
+        }
+
+        internal static async Task<Package> Download(Version version)
+        {
+            RequireEligible(version);
             byte[] sums = await Asset(version, "SHA256SUMS.txt", 16384).ConfigureAwait(false);
             byte[] bytes = await Asset(version, "PrintRx.exe", 16 * 1024 * 1024).ConfigureAwait(false);
-            CheckHash(Encoding.ASCII.GetString(sums), bytes);
+            return new Package(version, Encoding.ASCII.GetString(sums), bytes);
+        }
+
+        internal static async Task Install(Version version, Package cached)
+        {
+            RequireEligible(version);
+            Package package = cached != null && cached.Version == version ? cached : await Download(version).ConfigureAwait(false);
+            byte[] bytes = package.Bytes;
             string stage = Executable + "." + Guid.NewGuid().ToString("N") + ".exe";
             using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -141,9 +170,10 @@ namespace PrintRx
             {
                 using (var held = File.Open(stage, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    CheckHash(Encoding.ASCII.GetString(sums), File.ReadAllBytes(stage));
+                    CheckHash(package.Sums, File.ReadAllBytes(stage));
                     Verify(stage, version);
                 }
+                RequireEligible(version);
                 ReplaceAndRestart(stage);
             }
             finally { if (File.Exists(stage)) File.Delete(stage); }

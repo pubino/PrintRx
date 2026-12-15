@@ -16,7 +16,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.5.1.0")]
 [assembly: AssemblyProduct("PrintRx")]
 
 namespace PrintRx
@@ -120,7 +120,7 @@ namespace PrintRx
         }
     }
 
-    public sealed class Desktop
+    public sealed partial class Desktop
     {
         public Window Window { get; private set; }
         readonly bool elevated;
@@ -130,8 +130,6 @@ namespace PrintRx
         JobTrace trace;
         readonly Action<ProcessStartInfo> launchElevated;
         bool busy;
-        bool checking;
-        Version available;
         DriverTrial drivers;
         PrintCase current = new PrintCase();
         string kit;
@@ -157,10 +155,7 @@ namespace PrintRx
             launchElevated = launch;
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window = (Window)XamlReader.Load(layout);
-            Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
-            Button("CheckUpdates").Click += delegate { CheckForUpdates(true); };
-            Button("DismissUpdate").Click += delegate { Find<Border>("UpdateBar").Visibility = Visibility.Collapsed; };
-            Button("InstallUpdate").Click += async delegate { await InstallUpdate(); };
+            InitializeUpdates();
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
             Button("Role").Click += delegate { RunSafely(SwitchMode); };
             Button("Refresh").Click += async delegate {
@@ -226,6 +221,8 @@ namespace PrintRx
             var tabs = Find<TabControl>("TechTabs");
             tabs.SelectionChanged += delegate(object sender, SelectionChangedEventArgs args) {
                 if (args.OriginalSource != tabs) return;
+                Find<DockPanel>("TechnicianContext").Visibility = technician && tabs.SelectedItem != Find<TabItem>("UpdatesTab")
+                    ? Visibility.Visible : Visibility.Collapsed;
                 if (tabs.SelectedItem == Find<TabItem>("DriverPanel")) Place("TracePanel", "DriverTestHost");
                 else if (tabs.SelectedItem == Find<TabItem>("DiagnosticsTab")) Place("TracePanel", "DiagnosticTestHost");
             };
@@ -265,81 +262,6 @@ namespace PrintRx
                 try { Kit.Release(kit); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             };
             UpdateControls();
-        }
-
-        void UpdateNotice(string message, bool offer)
-        {
-            Find<TextBlock>("UpdateMessage").Text = message;
-            Button("InstallUpdate").Visibility = offer ? Visibility.Visible : Visibility.Collapsed;
-            Find<Border>("UpdateBar").Visibility = Visibility.Visible;
-        }
-
-        internal async void CheckForUpdates(bool manual)
-        {
-            if (checking || busy) return;
-            bool enabled;
-            try { enabled = Updates.Enabled; }
-            catch (InvalidOperationException ex) { UpdateNotice(ex.Message, false); return; }
-            if (!enabled)
-            {
-                if (manual) UpdateNotice("IT manages updates on this PC.", false);
-                return;
-            }
-            available = null;
-            checking = true;
-            try
-            {
-                if (manual) UpdateNotice("Checking for updates…", false);
-                var latest = await Task.Run(() => Updates.Latest());
-                if (!Window.IsVisible) return;
-                ShowRelease(latest, manual);
-            }
-            catch (Exception)
-            {
-                if (manual) UpdateNotice("Could not check for updates. Check your connection and try again.", false);
-            }
-            finally { checking = false; }
-        }
-
-        internal void ShowRelease(Version latest, bool manual)
-        {
-            if (latest <= Updates.Current)
-            {
-                if (manual) UpdateNotice("PrintRx is up to date.", false);
-                return;
-            }
-            available = latest;
-            bool install = (!elevated || technician) && Updates.CanInstall(typeof(Desktop).Assembly.Location, elevated);
-            string message = "PrintRx v" + latest.ToString(3) + " is available.";
-            UpdateNotice(install ? message : message + " Ask IT to update this copy.", install);
-        }
-
-        async Task InstallUpdate()
-        {
-            if (available == null || busy || checking || (elevated && !technician)) return;
-            if (comparison != null && comparison.IsBusy) { UpdateNotice("Finish the case comparison first.", true); return; }
-            if (MessageBox.Show(Window, "Restart PrintRx to install v" + available.ToString(3) +
-                "? Save any test results or comparisons you need before continuing. Saved cases stay on this PC.",
-                "Update PrintRx", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-            busy = true;
-            UpdateControls();
-            Find<TabControl>("TechTabs").IsEnabled = false;
-            Button("DismissUpdate").IsEnabled = false;
-            UpdateNotice("Downloading and verifying PrintRx…", false);
-            try
-            {
-                await Task.Run(() => Updates.Install(available));
-                busy = false;
-                Window.Close();
-            }
-            catch (Exception ex)
-            {
-                busy = false;
-                UpdateControls();
-                Button("DismissUpdate").IsEnabled = true;
-                Find<TabControl>("TechTabs").IsEnabled = technician;
-                UpdateNotice(ex is InvalidDataException ? ex.Message : "Update failed. Try again or ask IT for help.", true);
-            }
         }
 
         static ProcessStartInfo ElevationRequest()
@@ -395,7 +317,7 @@ namespace PrintRx
             technician = useTechnician;
             lastSuccess = null;
             Find<TextBlock>("Recovery").Visibility = Visibility.Collapsed;
-            if (available != null && Find<Border>("UpdateBar").Visibility == Visibility.Visible) ShowRelease(available, false);
+            RefreshUpdateControls();
             ResetDriverPanel();
             Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
             Place("Overview", technician ? "DiagnosticsHost" : "StaffHost");
@@ -405,16 +327,24 @@ namespace PrintRx
             Find<StackPanel>("TraceResults").Visibility = Visibility.Collapsed;
             Button("Role").Content = technician ? "Technician" : elevated ? "Staff (preview)" : "Staff";
             Button("Role").ToolTip = technician ? "Switch to Staff preview" : "Switch to Technician mode";
-            Window.MinHeight = technician ? 390 : 220;
+            Window.MinHeight = technician ? 390 : Math.Min(Window.MaxHeight, 490);
             Window.Width = technician ? 740 : 600;
             var show = technician ? Visibility.Visible : Visibility.Collapsed;
             Button("ChangePrintLog").Visibility = show;
             Window.SizeToContent = technician ? SizeToContent.Manual : SizeToContent.Height;
             if (technician) Window.Height = Math.Min(720, Window.MaxHeight);
             var tabs = Find<TabControl>("TechTabs");
-            tabs.Visibility = Find<DockPanel>("TechnicianContext").Visibility = show;
-            tabs.IsEnabled = Find<StackPanel>("CompareBody").IsEnabled = technician;
-            foreach (TabItem tab in tabs.Items) tab.IsEnabled = technician;
+            tabs.Margin = new Thickness(12, technician ? 0 : 12, 12, 12);
+            Find<DockPanel>("TechnicianContext").Visibility = show;
+            Find<ScrollViewer>("TechnicianScreen").Visibility = show;
+            Find<ScrollViewer>("TechnicianScreen").IsEnabled = technician;
+            Find<StackPanel>("CompareBody").IsEnabled = technician;
+            foreach (TabItem tab in tabs.Items)
+            {
+                bool shared = tab == Find<TabItem>("DiagnosticsTab") || tab == Find<TabItem>("UpdatesTab");
+                tab.Visibility = technician || shared ? Visibility.Visible : Visibility.Collapsed;
+                tab.IsEnabled = technician || shared;
+            }
             tabs.SelectedIndex = 0;
             var staff = Find<ScrollViewer>("StaffScreen");
             Find<StackPanel>("StaffDiagnostics").Visibility = staff.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
@@ -587,7 +517,7 @@ namespace PrintRx
             bool hasCapture = current.Previous != null;
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
-            Button("InstallUpdate").IsEnabled = !busy;
+            RefreshUpdateActions();
             Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
             bool inventoryReady = report != null && report.QueueInventoryStatus != "Not checked";
             Button("Refresh").IsEnabled = !busy && (technician || inventoryReady);

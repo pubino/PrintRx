@@ -2,10 +2,16 @@
 
 ## Updates
 
-On launch, the desktop app checks GitHub for a newer stable version. Offline startup stays quiet. Click the version number to retry. Save open results before confirming **Update and restart**. PrintRx checks the SHA-256 checksum, product, version, timestamp and Princeton signing identity using Windows PowerShell before replacing the EXE.
+Open **Updates** in Staff or Technician mode. Settings apply to the current Windows account. A technician using different administrator credentials has separate preferences.
+
+- **Automatically check for updates** is on by default. PrintRx asks once when you first open v0.5.1 or later. Choose **Yes** to check now and at launch, or **No** for manual checks only. If you close without answering, checks start next launch. An unreadable preference defaults to checks on and downloads off.
+- **Automatically download updates** starts off. Enable it to fetch a newer stable release in the background after either a launch check or a manual check. The checksum-verified download stays in memory until you close the app.
+- **Check now** or the header version checks GitHub on demand. **Dismiss** keeps the current version running. Save open results before confirming **Update and restart**. PrintRx checks the SHA-256 checksum, product, version, timestamp and Princeton signing identity before replacing the EXE. Downloads never trigger an automatic restart.
+
+### Installation and management
 
 - **Staff** can update a writable portable `PrintRx.exe` without administrator rights. For an IT installation, ask a technician to update the installed copy.
-- **IT** can update `%ProgramFiles%\PrintRx\PrintRx.exe` from Technician mode. To use Intune exclusively, set the machine environment variable `PRINTRX_UPDATES` to `0` and start a fresh session. This disables automatic and manual checks. Use `1` or leave it unset to allow checks. A machine setting takes precedence over the process setting. Allow HTTPS to GitHub and release-assets.githubusercontent.com for self-updates. The check sends the app version and no printer data.
+- **IT** can update `%ProgramFiles%\PrintRx\PrintRx.exe` from Technician mode. To use Intune exclusively, set the machine environment variable `PRINTRX_UPDATES` to `0` and start a fresh session. This suppresses the first-run prompt and disables checks and downloads regardless of saved preferences. Use `1` or leave it unset to allow checks. A machine setting takes precedence over the process setting. Allow HTTPS to GitHub and release-assets.githubusercontent.com for self-updates. The check sends the app version and no printer data.
 - **Rollback** Close all copies. Move the new EXE aside, verify the signature of `PrintRx.previous.exe` beside it, then rename that backup to `PrintRx.exe`. Use an administrator account for Program Files. Saved cases and permissions stay in place.
 - **ChatGPT plugin** [Update the whole plugin](desktop-plugin.md) separately. Console and MCP launches never check for app updates.
 
