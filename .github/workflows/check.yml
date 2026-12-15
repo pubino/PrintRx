@@ -61,7 +61,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Plugin tests failed' }
       - name: Render windows and capture a healthy baseline
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
+        env:
+          PRINTRX_TEST_CONTINUE: '1'
+        run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher -TestImpostorPublisher -TestPrinterConnection
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:

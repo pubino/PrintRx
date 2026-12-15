@@ -2,13 +2,87 @@
 
 import hashlib
 import json
+import os
+import queue
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
 BUILD = Path(__file__).resolve().parents[1] / "build"
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "qa", "version": "1"}},
+}
+INITIALIZED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+
+
+class Session:
+    """A live stdio connection that keeps stdin open, like a desktop host waiting on a tool."""
+
+    def __init__(self, plugin, timeout_seconds=None):
+        config = json.loads((plugin / "mcp.json").read_bytes())["mcpServers"]["printrx"]
+        env = dict(os.environ)
+        if timeout_seconds is not None:
+            env["PRINTRX_MCP_TIMEOUT_SECONDS"] = str(timeout_seconds)
+        self.proc = subprocess.Popen(
+            [str(plugin / config["command"]), *config["args"]],
+            cwd=plugin,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.messages = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.messages.put((time.monotonic(), json.loads(line)))
+        self.messages.put((time.monotonic(), None))
+
+    def send(self, *messages):
+        for message in messages:
+            self.proc.stdin.write(json.dumps(message) + "\n")
+        self.proc.stdin.flush()
+
+    def until(self, predicate, seconds):
+        """Collect (arrival time, message) pairs until predicate matches one or time runs out."""
+        seen, deadline = [], time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                item = self.messages.get(timeout=max(0.05, deadline - time.monotonic()))
+            except queue.Empty:
+                break
+            seen.append(item)
+            if item[1] is None or predicate(item[1]):
+                break
+        return seen
+
+    def close(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.proc.stdout.close()
+        self.proc.stderr.close()
+
+
+def response(seen, request_id):
+    return next((m for _, m in seen if m and m.get("id") == request_id and "method" not in m), None)
 
 
 class PluginTests(unittest.TestCase):
@@ -96,8 +170,8 @@ class PluginTests(unittest.TestCase):
         self.assertFalse(result["result"]["isError"])
         status = json.loads(result["result"]["content"][0]["text"])
         self.assertIn("PrintSpooler", status)
-        for queue in status["Queues"]:
-            self.assertEqual(set(queue), {"QueueKey", "Status", "QueuedJobs", "Driver", "Port"})
+        for printer in status["Queues"]:
+            self.assertEqual(set(printer), {"QueueKey", "Status", "QueuedJobs", "Driver", "Port"})
 
     def test_invalid_calls(self):
         """A model cannot turn tool parameters into paths, commands or permission overrides."""
@@ -124,6 +198,99 @@ class PluginTests(unittest.TestCase):
         _, invalid, ping = self.call_server(self.req(4, "missing"), self.req(5, "ping"))
         self.assertEqual(invalid["error"]["code"], -32601)
         self.assertEqual(ping["result"], {})
+
+    def start(self, timeout_seconds):
+        session = Session(self.plugin, timeout_seconds)
+        self.addCleanup(session.close)
+        session.send(INITIALIZE, INITIALIZED)
+        self.assertIsNotNone(response(session.until(lambda m: m.get("id") == 1, 20), 1))
+        return session
+
+    def test_invalid_timeout_configuration(self):
+        """A malformed setting stops the server at startup instead of using a surprise default."""
+        for value in ("abc", "0", "100000"):
+            with self.subTest(value=value):
+                config = json.loads((self.plugin / "mcp.json").read_bytes())["mcpServers"]["printrx"]
+                proc = subprocess.run(
+                    [str(self.plugin / config["command"]), *config["args"]],
+                    cwd=self.plugin,
+                    env={**os.environ, "PRINTRX_MCP_TIMEOUT_SECONDS": value},
+                    input=json.dumps(INITIALIZE) + "\n",
+                    text=True,
+                    encoding="utf-8",
+                    capture_output=True,
+                    timeout=35,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout, "")
+                self.assertIn("PRINTRX_MCP_TIMEOUT_SECONDS", proc.stderr)
+
+    def test_prompt_deadline_keeps_server_responsive(self):
+        """An unanswered Windows prompt used to block every request and outlive the host's tool timeout.
+
+        The server must keep answering pings, report progress, and end the call with an error
+        before its configured deadline so the chat never reports a result Windows did not produce.
+        """
+        session = self.start(6)
+        started = time.monotonic()
+        session.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "compare_cases", "arguments": {}, "_meta": {"progressToken": "qa-progress"}},
+            }
+        )
+        time.sleep(1)
+        pinged = time.monotonic()
+        session.send(self.req(3, "ping"))
+        seen = session.until(lambda m: m.get("id") == 2 and "method" not in m, 25)
+        ping_at = next((t for t, m in seen if m and m.get("id") == 3), None)
+        done_at = next((t for t, m in seen if m and m.get("id") == 2 and "method" not in m), None)
+        self.assertIsNotNone(ping_at, "No ping response while a prompt was open")
+        self.assertLess(ping_at - pinged, 3)
+        self.assertIsNotNone(done_at, "The unanswered prompt never ended")
+        self.assertLess(done_at - started, 6 + 4)
+        result = response(seen, 2)["result"]
+        self.assertTrue(result["isError"])
+        self.assertIn("No answer", result["content"][0]["text"])
+        progress = [m for _, m in seen if m and m.get("method") == "notifications/progress"]
+        self.assertTrue(progress and all(m["params"]["progressToken"] == "qa-progress" for m in progress))
+        values = [m["params"]["progress"] for m in progress]
+        self.assertEqual(values, sorted(set(values)))
+
+    def test_cancel_and_busy(self):
+        """A second call is refused while one waits, and cancellation closes the prompt without a response."""
+        session = self.start(30)
+        session.send(self.req(2, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        time.sleep(1)
+        session.send(self.req(3, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        busy = response(session.until(lambda m: m.get("id") == 3, 5), 3)
+        self.assertIsNotNone(busy, "The second call waited behind the first")
+        self.assertTrue(busy["result"]["isError"])
+        self.assertIn("already waiting", busy["result"]["content"][0]["text"])
+        session.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}})
+        time.sleep(2)
+        session.send(self.req(4, "tools/list"))
+        seen = session.until(lambda m: m.get("id") == 4, 10)
+        self.assertIsNotNone(response(seen, 4), "The server did not recover after cancellation")
+        self.assertIsNone(response(seen, 2), "A cancelled request must not receive a response")
+        session.send(self.req(5, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        time.sleep(1)
+        session.send(self.req(6, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        self.assertIsNotNone(response(session.until(lambda m: m.get("id") == 6, 5), 6))
+
+    def test_end_of_input_closes_prompt(self):
+        """When the host disconnects, an open prompt closes and the process exits."""
+        session = self.start(60)
+        session.send(self.req(2, "tools/call", {"name": "compare_cases", "arguments": {}}))
+        time.sleep(1)
+        session.proc.stdin.close()
+        seen = session.until(lambda m: False, 15)
+        self.assertEqual(session.proc.wait(timeout=5), 0)
+        result = response(seen, 2)
+        self.assertIsNotNone(result, "The interrupted call was not answered before exit")
+        self.assertTrue(result["result"]["isError"])
 
 
 if __name__ == "__main__":
