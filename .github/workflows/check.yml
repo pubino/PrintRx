@@ -78,6 +78,7 @@ jobs:
             build/trial.png
             build/recovery.png
             build/technician.png
+            build/technician-updates.png
             build/comparison.png
             build/guidance.png
             build/driver.png

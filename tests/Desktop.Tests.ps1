@@ -126,7 +126,8 @@ foreach ($admin in $false,$true) {
         Check ($tabs.IsVisible -and $tabs.SelectedIndex -eq 0) 'Both roles start on Diagnostics'
         $tabs.SelectedItem = $window.FindName('UpdatesTab')
         $window.UpdateLayout()
-        Check ($window.FindName('CheckNow').IsVisible -and $window.FindName('AutoCheck').IsVisible -and !$window.FindName('Queue').IsVisible) 'Updates are independent of the active printer'
+        Check ($window.FindName('CheckNow').IsVisible -and $window.FindName('AutoCheck').IsVisible) 'Both roles can configure updates'
+        Check ($window.FindName('Queue').IsVisible -eq $admin) 'Updates keeps the shared printer picker visible only for technicians'
         $tabs.SelectedIndex = 0
         $window.UpdateLayout()
         Check ($advancedPanel.IsVisible -eq $admin -and $advancedPanel.IsEnabled -eq $admin) 'Advanced follows the active role'
@@ -198,6 +199,13 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('ReadDrivers').IsVisible -and $window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('RestoreDriver').IsVisible) 'Selecting a queue enables inspection before any mutation'
             Check ($window.FindName('SendTest').IsVisible -and $window.FindName('SendTest').IsEnabled -and $queue.IsVisible) 'Drivers can test the selected queue in place'
             Save-View $window (Join-Path $root 'build\driver.png')
+            # Updates used to collapse the printer row and shift the entire tab strip up.
+            $tabTop = $tabs.TranslatePoint([Windows.Point]::new(0,0),$window).Y
+            $tabs.SelectedItem = $window.FindName('UpdatesTab')
+            $window.UpdateLayout()
+            Check ($queue.IsVisible -and $queue.SelectedItem -eq 'QA printer') 'Updates shows the printer selected on Drivers'
+            Check ($tabs.TranslatePoint([Windows.Point]::new(0,0),$window).Y -eq $tabTop) 'Switching to Updates keeps the tab strip in place'
+            Save-View $window (Join-Path $root 'build\technician-updates.png')
             $tabs.SelectedItem = $advancedPanel
             $window.UpdateLayout()
             Check ($window.FindName('Advanced').IsVisible -and $window.FindName('SetupAccess').IsVisible) 'Advanced contains Console and staff access controls'
