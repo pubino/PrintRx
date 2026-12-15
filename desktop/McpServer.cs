@@ -167,10 +167,8 @@ namespace PrintRx
             call.Join(budget + TimeSpan.FromSeconds(10));
         }
 
-        void Complete(ToolCall call, object result, bool respond)
+        void Reply(ToolCall call, object result)
         {
-            lock (callLock) if (active == call) active = null;
-            if (!respond) return;
             try { Write(new { jsonrpc = "2.0", id = call.Id, result }); }
             catch (IOException) { } // The host already closed the pipe.
         }
@@ -197,14 +195,20 @@ namespace PrintRx
             {
                 this.server = server; Id = id; this.name = name; this.arguments = arguments; this.progressToken = progressToken;
                 prompts = new ChatPrompts(budget);
+                // A blocked provider, scheduler or UAC call can outlive its STA thread budget.
+                // Answer once at expiry and keep the action slot reserved until cleanup finishes.
+                prompts.Token.Register(delegate {
+                    if (prompts.TimedOut) Finish(Content("No answer from Windows or the user within " +
+                        (int)budget.TotalSeconds + " seconds. Check printer status before repeating an approved action.", true));
+                });
             }
 
             internal void Start()
             {
                 thread = new Thread(Run) { IsBackground = true, Name = "PrintRx tool " + name };
                 thread.SetApartmentState(ApartmentState.STA);
-                thread.Start();
                 if (progressToken != null) progress = new Timer(Tick, null, 2000, 2000);
+                thread.Start();
             }
 
             // A cancelled request gets no response. A disconnect still answers if the pipe allows.
@@ -228,6 +232,17 @@ namespace PrintRx
                 }
             }
 
+            void Finish(object result)
+            {
+                lock (progressLock)
+                {
+                    if (finished) return;
+                    finished = true;
+                    if (progress != null) progress.Dispose();
+                    if (respond) server.Reply(this, result);
+                }
+            }
+
             void Run()
             {
                 prompts.Bind();
@@ -235,16 +250,13 @@ namespace PrintRx
                 try { result = Content(new JavaScriptSerializer { RecursionLimit = 24 }.Serialize(PrintTools.Call(name, arguments, prompts)), false); }
                 catch (OperationCanceledException)
                 {
-                    result = Content(prompts.TimedOut
-                        ? "No answer on this PC within " + (int)prompts.Budget.TotalSeconds + " seconds. PrintRx canceled the request and changed nothing."
-                        : "Canceled in PrintRx. No action completed.", true);
+                    result = Content("Canceled in PrintRx. Check status before repeating an approved action.", true);
                 }
                 catch (InvalidDataException ex) { result = Content(ex.Message, true); }
                 catch (Exception ex) { result = Content("Windows could not complete the operation: " + StaffReport.Failure(ex), true); }
-                lock (progressLock) finished = true;
-                if (progress != null) progress.Dispose();
                 prompts.Dispose();
-                server.Complete(this, result, respond);
+                lock (server.callLock) if (server.active == this) server.active = null;
+                Finish(result);
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
             }
         }

@@ -104,8 +104,11 @@ namespace PrintRx
             return names;
         }
 
-        internal static QueueInventory Read()
+        internal static QueueInventory Read() { return ReadForRequest(null); }
+
+        internal static QueueInventory ReadForRequest(ChatPrompts request)
         {
+            if (request != null) request.ThrowIfStopped();
             try
             {
                 var info = new ProcessStartInfo(typeof(QueueInventory).Assembly.Location, "--read-printer-status") {
@@ -114,10 +117,12 @@ namespace PrintRx
                 using (var process = Process.Start(info))
                 {
                     var output = process.StandardOutput.ReadToEndAsync();
-                    if (!process.WaitForExit(12000))
+                    int limit = request == null ? 12000 : (int)Math.Min(12000, request.Remaining.TotalMilliseconds);
+                    using (var cancel = request == null ? default(System.Threading.CancellationTokenRegistration) :
+                        request.Token.Register(() => JobTrace.StopWorker(process)))
+                    if (!process.WaitForExit(limit))
                     {
-                        process.Kill();
-                        process.WaitForExit();
+                        JobTrace.StopWorker(process);
                         return new QueueInventory { State = "Timed out" };
                     }
                     if (process.ExitCode != 0) return new QueueInventory { State = "Unavailable" };
@@ -126,6 +131,7 @@ namespace PrintRx
                 }
             }
             catch (Exception ex) { return new QueueInventory { State = StaffReport.Failure(ex) }; }
+            finally { if (request != null) request.ThrowIfStopped(); }
         }
     }
 

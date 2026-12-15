@@ -23,7 +23,7 @@ namespace PrintRx
         const uint WM_CLOSE = 0x0010;
         const int Open = 0, Expired = 1, Canceled = 2, Finished = 3;
 
-        readonly DateTime deadline;
+        readonly System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
         readonly Timer expiry;
         readonly CancellationTokenSource stop = new CancellationTokenSource();
         readonly HashSet<IntPtr> windows = new HashSet<IntPtr>();
@@ -35,7 +35,6 @@ namespace PrintRx
         internal ChatPrompts(TimeSpan budget)
         {
             Budget = budget;
-            deadline = DateTime.UtcNow + budget;
             expiry = new Timer(delegate { Stop(Expired); }, null, budget, Timeout.InfiniteTimeSpan);
         }
 
@@ -44,7 +43,7 @@ namespace PrintRx
         internal CancellationToken Token { get { return stop.Token; } }
         internal TimeSpan Remaining
         {
-            get { var left = deadline - DateTime.UtcNow; return left > TimeSpan.Zero ? left : TimeSpan.Zero; }
+            get { var left = Budget - elapsed.Elapsed; return left > TimeSpan.Zero ? left : TimeSpan.Zero; }
         }
 
         // Called on the request's STA thread before any prompt appears.
@@ -79,7 +78,11 @@ namespace PrintRx
             }, IntPtr.Zero);
         }
 
-        void ThrowIfStopped() { if (state != Open) throw new OperationCanceledException(); }
+        internal void ThrowIfStopped()
+        {
+            if (Remaining == TimeSpan.Zero) Stop(Expired);
+            if (state != Open) throw new OperationCanceledException();
+        }
 
         void Track(Window window)
         {
