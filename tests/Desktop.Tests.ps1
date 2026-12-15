@@ -216,11 +216,16 @@ Check ($state -eq 'OK') "Live staff queue worker completed ($state)"
 # used the server-side short name, which cannot address a connection for a test page.
 if ($TestPrinterConnection) {
     $share = 'PrintRxQA' + [guid]::NewGuid().ToString('N').Substring(0,8)
+    # Microsoft Print to PDF cannot be shared (0x80070bce), so share a temporary queue that uses
+    # the inbox IPP class driver on the PORTPROMPT: port. It never sends a job anywhere.
+    $hostQueue = $share + '-host'
     $connection = $null
     try {
-        Set-Printer -Name 'Microsoft Print to PDF' -Shared $true -ShareName $share
+        $driver = 'Microsoft IPP Class Driver'
+        if (!(Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $driver }
+        Add-Printer -Name $hostQueue -DriverName $driver -PortName 'PORTPROMPT:' -Shared -ShareName $share
         Add-Printer -ConnectionName "\\localhost\$share"
-        $connection = @(Get-Printer | Where-Object { $_.Type -eq 'Connection' -and $_.Name -like '*\Microsoft Print to PDF' })[0].Name
+        $connection = @(Get-Printer | Where-Object { $_.Type -eq 'Connection' -and $_.Name -like "*\$hostQueue" })[0].Name
         if (!$connection) { throw 'Windows listed no connection after Add-Printer.' }
     } catch { Skip "Loopback printer connection unavailable: $($_.Exception.Message)" }
     try {
@@ -242,7 +247,7 @@ if ($TestPrinterConnection) {
         }
     } finally {
         if ($connection) { Remove-Printer -Name $connection -ErrorAction SilentlyContinue }
-        Set-Printer -Name 'Microsoft Print to PDF' -Shared $false -ErrorAction SilentlyContinue
+        Remove-Printer -Name $hostQueue -ErrorAction SilentlyContinue
     }
 }
 $reportType = $assembly.GetType('PrintRx.StaffReport')
@@ -260,7 +265,7 @@ try {
         $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))
         try { $data = $serializer.ReadObject($stream) } finally { $stream.Dispose() }
         $reportType.GetMethod('SetInventory',$instanceFlags).Invoke($staffReport,@($data))
-        $reportType.GetMethod('Export',$instanceFlags).Invoke($staffReport,@($exportPath))
+        $reportType.GetMethod('Export',$instanceFlags).Invoke($staffReport,@($exportPath,$true))
         $saved = [IO.File]::ReadAllText($exportPath)
         $doc = $saved | ConvertFrom-Json
         Check ($doc.Mode -eq 'Staff' -and $doc.PrintSpooler -and $doc.OperationalLog -and $doc.Version -and $doc.CapturedUtc) 'Export identifies capture time, role, build, and independent system reads'
@@ -353,7 +358,7 @@ try {
         Check ($staffWindow.FindName('StaffTestResult').IsVisible -and !$staffWindow.FindName('TraceSteps').IsVisible) 'Staff records the page result without the technician timeline'
         $file=[IO.Path]::GetTempFileName()
         try {
-            $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file))
+            $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file,$true))
             $saved=[IO.File]::ReadAllText($file) | ConvertFrom-Json
             Check ($saved.TestPage.DriverBeforeTest -eq 'Synthetic driver A') 'Report identifies the driver observed before the A/B test'
             Check ($saved.TestPage.PhysicalResult -eq 'No page observed' -and $saved.TestPage.Steps.Count -gt 0) 'Staff report includes test evidence and physical outcome'
@@ -412,7 +417,7 @@ try {
     $window.FindName('TestOutcome').SelectedIndex = 3
     $tracePath = [IO.Path]::GetTempFileName()
     try {
-        $trace.GetType().GetMethod('Export',$instanceFlags).Invoke($trace,@($tracePath))
+        $trace.GetType().GetMethod('Export',$instanceFlags).Invoke($trace,@($tracePath,$true))
         $raw = [IO.File]::ReadAllText($tracePath)
         $savedTrace = $raw | ConvertFrom-Json
         Check ($raw -notlike '*missing-synthetic-printer*' -and $savedTrace.Steps.Count -eq $steps.Count -and $savedTrace.QueueKey -and $savedTrace.PhysicalResult -eq 'No page observed') 'Trace exports observations and the separate operator result using a queue key'
