@@ -161,7 +161,14 @@ class PluginTests(unittest.TestCase):
         )
         self.assertEqual(
             {t["name"] for t in catalog["result"]["tools"]},
-            {"printer_status", "send_test_page", "restart_printing", "compare_cases", "start_capture"},
+            {
+                "printer_status",
+                "export_staff_report",
+                "send_test_page",
+                "restart_printing",
+                "compare_cases",
+                "start_capture",
+            },
         )
 
     def test_status(self):
@@ -177,6 +184,7 @@ class PluginTests(unittest.TestCase):
         """A model cannot turn tool parameters into paths, commands or permission overrides."""
         for name, args in [
             ("exec", {}),
+            ("export_staff_report", {"path": "secret.json"}),
             ("send_test_page", {"queue_key": "../printer"}),
             ("restart_printing", {"confirm": True}),
             ("compare_cases", {"path": "secret"}),
@@ -224,6 +232,14 @@ class PluginTests(unittest.TestCase):
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(proc.stdout, "")
                 self.assertIn("PRINTRX_MCP_TIMEOUT_SECONDS", proc.stderr)
+
+    def test_report_requires_local_file_choice(self):
+        """An unattended chat cannot write to a model-selected destination."""
+        session = self.start(5)
+        session.send(self.req(2, "tools/call", {"name": "export_staff_report", "arguments": {}}))
+        result = response(session.until(lambda m: m.get("id") == 2, 12), 2)
+        self.assertTrue(result["result"]["isError"])
+        self.assertNotIn(".json", result["result"]["content"][0]["text"])
 
     def test_prompt_deadline_keeps_server_responsive(self):
         """An unanswered Windows prompt used to block every request and outlive the host's tool timeout.

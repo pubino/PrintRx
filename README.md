@@ -1,6 +1,6 @@
 # PrintRx
 
-Diagnose an offline or stalled Windows USB printer while the fault is still present. Staff can save printer status for IT and request an IT-authorized restart. Technicians can capture a working baseline, investigate a fault, and export the evidence for a ticket.
+Diagnose an offline or stalled Windows USB printer while the fault is still present. Staff can see when printer status last refreshed, save a report for IT and request an IT-authorized restart. PrintRx then compares the spooler and waiting jobs before and after the restart. Technicians can capture a working baseline, investigate a fault, and export the evidence for a ticket.
 
 ## Download and run
 
@@ -16,7 +16,7 @@ Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics al
 
 ## ChatGPT Desktop plugin
 
-Download **PrintRx-plugin.zip** from the same release to check printer status, send a test page, request a delegated restart, prepare a technician capture, or compare saved cases from a local Windows chat. [Install the plugin and try example requests](docs/desktop-plugin.md)
+Download **PrintRx-plugin.zip** from the same release to check printer status, save a local report for IT, send a test page, request a delegated restart, prepare a technician capture, or compare saved cases from a local Windows chat. [Install the plugin and try example requests](docs/desktop-plugin.md)
 
 ## When a printer stops printing
 

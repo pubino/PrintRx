@@ -315,6 +315,81 @@ Check ($portMethod.Invoke($null,@('USB001')) -ceq 'USB001' -and $portMethod.Invo
 $serializer = [Runtime.Serialization.Json.DataContractJsonSerializer]::new($inventoryType)
 $exportPath = [IO.Path]::GetTempFileName()
 try {
+    # After native consent, the chat response must omit the path and preserve existing files.
+    $chatFile = [IO.Path]::ChangeExtension($exportPath,'private-name.json')
+    $request = $assembly.GetType('PrintRx.ChatPrompts').GetConstructors($instanceFlags)[0].Invoke(@([timespan]::FromSeconds(30)))
+    try {
+        $save = $assembly.GetType('PrintRx.PrintTools').GetMethod('SaveStaffReport',$flags)
+        $reply = $save.Invoke($null,@($chatFile,$request))
+        $saved = [IO.File]::ReadAllText($chatFile) | ConvertFrom-Json
+        Check ($saved.Mode -like 'Staff*' -and $saved.PrintSpooler -and $reply.saved -and ($reply | ConvertTo-Json) -notmatch 'private-name|PrinterName') 'MCP saves a fresh report and returns only metadata'
+        $refused = $false
+        try { $null = $save.Invoke($null,@($chatFile,$request)) } catch { $refused = $_.Exception.GetBaseException() -is [IO.InvalidDataException] }
+        Check $refused 'MCP report cannot overwrite a previous export'
+    } finally { $request.Dispose(); [IO.File]::Delete($chatFile) }
+    # Windows runners can refuse loopback shares. Always exercise the real worker mapping,
+    # serialization, technician picker, print destination and redacted export together.
+    $network = [Activator]::CreateInstance($inventoryType,$true)
+    $inventoryType.GetField('State',$instanceFlags).SetValue($network,'OK')
+    $unc = '\\print-host\Front'
+    $reading = $inventoryType.GetMethod('AddQueue',$instanceFlags).Invoke($network,@('Front',$unc))
+    $readingType.GetField('Driver',$instanceFlags).SetValue($reading,'Example B')
+    $readingType.GetField('QueuedJobs',$instanceFlags).SetValue($reading,3)
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $serializer.WriteObject($stream,$network)
+        $stream.Position = 0
+        $wire = $serializer.ReadObject($stream)
+    } finally { $stream.Dispose() }
+    $tech = [PrintRx.Desktop]::new($true)
+    $window = $tech.Window
+    $window.Show()
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))).FullName
+    try {
+        Wait-Panel { $tech.GetType().GetField('queueLoad',$instanceFlags).GetValue($tech).IsCompleted }
+        $apply = $tech.GetType().GetMethod('ApplyQueues',$instanceFlags)
+        $apply.Invoke($tech,@([string[]]@('Local'),$wire))
+        $queue = $window.FindName('Queue')
+        $queue.SelectedItem = $unc
+        Check ($queue.Items.Contains($unc) -and !$queue.Items.Contains('Front') -and $tech.GetType().GetMethod('TestDestination',$instanceFlags).Invoke($tech,@()) -ceq $unc) 'Network connections use their UNC path end to end'
+        $apply.Invoke($tech,@([string[]]@('Local'),$wire))
+        $driverMap = $tech.GetType().GetField('queueDrivers',$instanceFlags).GetValue($tech)
+        Check ($queue.SelectedItem -ceq $unc -and $driverMap[$unc] -eq 'Example B') 'Driver and selected UNC address survive rediscovery'
+        $after = $tech.GetType().GetField('report',$instanceFlags).GetValue($tech)
+        $reportType.GetMethod('Export',$instanceFlags).Invoke($after,@($exportPath,$true))
+        $raw = [IO.File]::ReadAllText($exportPath)
+        $doc = $raw | ConvertFrom-Json
+        $key = $readingType.GetMethod('Key',$flags).Invoke($null,@($unc))
+        Check ($doc.InventoryUtc -and $doc.Queues[0].QueueKey -ceq $key -and $raw -notmatch 'print-host|Front') 'Network export retains the full-address key without private names'
+        # Simulate a saved trial from an earlier process without modifying a real queue.
+        $fullKey = $readingType.GetMethod('FullKey',$flags).Invoke($null,@($unc))
+        $record = Join-Path $folder "$fullKey.json"
+        [IO.File]::WriteAllText($record,'{"Alternative":"Example B","Ticket":"private-ticket"}')
+        $warn = $tech.GetType().GetMethod('ShowTrialWarning',$instanceFlags)
+        $warn.Invoke($tech,@($folder,[string[]]@($unc)))
+        $window.UpdateLayout()
+        Check ($window.FindName('TrialBanner').IsVisible -and $window.FindName('TrialWarning').Text -like '*Driver B active*' -and $window.FindName('TrialWarning').Text -notlike '*private-ticket*') 'Saved trial warns across tabs on fresh discovery'
+        Save-View $window (Join-Path $root 'build\trial.png')
+        Remove-Item -LiteralPath $record
+        $warn.Invoke($tech,@($folder,[string[]]@($unc)))
+        Check (!$window.FindName('TrialBanner').IsVisible) 'Restoring the original driver clears the banner'
+        # Unknown job counts and disappearing queues cannot substantiate successful recovery.
+        $reportType.GetMethod('SetInventory',$instanceFlags).Invoke($staffReport,@($network))
+        $reportType.GetField('PrintSpooler',$instanceFlags).SetValue($staffReport,'Stopped')
+        $reportType.GetField('PrintSpooler',$instanceFlags).SetValue($after,'Running')
+        $row = $reportType.GetField('Queues',$instanceFlags).GetValue($after)[0]
+        $readingType.GetField('QueuedJobs',$instanceFlags).SetValue($row,0)
+        $compare = $reportType.GetMethod('Recovery',$instanceFlags)
+        $summary = $compare.Invoke($after,@($staffReport))
+        Check ($summary -like '*Stopped*Running*Waiting jobs: 3*0*') 'Restart verification compares both service and jobs'
+        $readingType.GetField('QueuedJobs',$instanceFlags).SetValue($row,$null)
+        Check ($compare.Invoke($after,@($staffReport)) -like '*unknown*') 'Unavailable counts remain unknown'
+        $stamp = $window.FindName('LastRefresh').Text
+        $inventoryType.GetField('State',$instanceFlags).SetValue($wire,'Timed out')
+        $apply.Invoke($tech,@([string[]]@('Local'),$wire))
+        Check ($stamp -notlike '*None*' -and $window.FindName('LastRefresh').Text.StartsWith($stamp) -and $window.FindName('LastRefresh').Text -like '*Timed out*') 'Failed discovery retains the last successful timestamp'
+        Check ($compare.Invoke($after,@($staffReport)) -like '*lookup failed*') 'Missing inventory flags unverifiable recovery'
+    } finally { $window.Close(); Remove-Item -LiteralPath $folder -Recurse -Force }
     # The UI needs a display name. Only an opaque queue key may leave the machine in an export.
     foreach ($fixture in 'OK','Access denied','Timed out') {
         $rows = if ($fixture -eq 'OK') { @{Name='private-printer-name';Reading=@{QueueKey='opaque-key';Status='Offline';Driver='Example';Port='USB001';QueuedJobs=0}} }
@@ -412,6 +487,14 @@ try {
         Save-View $staffWindow (Join-Path $root 'build\updates.png')
         $staffWindow.FindName('DismissUpdate').RaiseEvent([Windows.RoutedEventArgs]::new($click))
         Check (!$staffWindow.FindName('UpdateBar').IsVisible) 'Dismissal does not require installation'
+        # Exercise the actual before/after refresh without touching the system service.
+        $work = [Func[Threading.Tasks.Task[string]]]{ [Threading.Tasks.Task]::FromResult('Simulated restart') }
+        $task = $staffUi.GetType().GetMethod('RunBusy',$instanceFlags).Invoke($staffUi,@('Checking',$work,$true,$true))
+        Wait-Panel { $task.IsCompleted }
+        $null = $task.GetAwaiter().GetResult()
+        $staffWindow.UpdateLayout()
+        Check ($staffWindow.FindName('Recovery').IsVisible -and $staffWindow.FindName('Recovery').Text -like '*Print Spooler*Waiting jobs*') 'Restart re-reads the printer inventory before showing a summary'
+        Save-View $staffWindow (Join-Path $root 'build\recovery.png')
         $snapshot = $staffUi.GetType().GetField('report',$instanceFlags).GetValue($staffUi)
         foreach ($count in 0,1,2) {
             $printers = @(for ($i=0; $i -lt $count; $i++) { @{Name="Fixture $i";Reading=@{QueueKey="key-$i";Status='Ready'}} })

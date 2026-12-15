@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 
@@ -18,6 +20,54 @@ namespace PrintRx
         [DataMember] internal string[] Candidates { get; private set; }
         internal string Printer { get; private set; }
         internal bool Active { get { return !string.IsNullOrEmpty(TrialId); } }
+
+        internal static string RecoveryFolder
+        {
+            get { return Path.Combine(Environment.SystemDirectory, @"config\systemprofile\AppData\Local\Printenician\DriverTrials"); }
+        }
+
+        // A trial survives app closure. Read only its driver name, never its saved print ticket.
+        [DataContract]
+        sealed class TrialHeader
+        {
+            [DataMember] internal string Alternative { get; set; }
+        }
+
+        internal static string Warning(string folder, IEnumerable<string> names, Dictionary<string,string> observed)
+        {
+            try
+            {
+                var queues = names.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(PrinterReading.FullKey);
+                var warnings = new List<string>();
+                foreach (string path in Directory.GetFiles(folder, "*.json"))
+                {
+                    string key = Path.GetFileNameWithoutExtension(path).ToUpperInvariant();
+                    if (!Regex.IsMatch(key, @"\A[0-9A-F]{64}\z")) continue;
+                    string printer, driver;
+                    if (!queues.TryGetValue(key, out printer)) { warnings.Add("Saved trial for an unavailable printer"); continue; }
+                    if (!observed.TryGetValue(printer, out driver) && printer.IndexOf('\\') < 0)
+                        driver = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Print\Printers\" + printer, "Printer Driver", null) as string;
+                    if (!string.IsNullOrEmpty(driver) && new FileInfo(path).Length < 4194304)
+                    {
+                        using (var file = File.OpenRead(path))
+                        {
+                            var header = (TrialHeader)new DataContractJsonSerializer(typeof(TrialHeader)).ReadObject(file);
+                            if (header != null && string.Equals(driver, header.Alternative, StringComparison.OrdinalIgnoreCase))
+                            {
+                                warnings.Add("Driver B active on " + printer + " (" + driver + ")");
+                                continue;
+                            }
+                        }
+                    }
+                    warnings.Add("Unresolved driver trial on " + printer);
+                }
+                if (warnings.Count == 0) return null;
+                string more = warnings.Count > 2 ? " and " + (warnings.Count - 2) + " more" : "";
+                return "Warning: " + string.Join(" · ", warnings.Take(2)) + more + ". Check Drivers → Read drivers before printing.";
+            }
+            catch (DirectoryNotFoundException) { return null; }
+            catch (Exception) { return "Warning: Could not verify saved driver trials. Check Drivers before printing."; }
+        }
 
         internal string Description()
         {

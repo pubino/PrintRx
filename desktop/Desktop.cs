@@ -16,7 +16,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 [assembly: AssemblyProduct("PrintRx")]
 
 namespace PrintRx
@@ -168,7 +168,7 @@ namespace PrintRx
                 if (!technician) return;
                 var inspected = drivers;
                 ResetDriverPanel();
-                await RefreshQueues();
+                await queueLoad;
                 if (inspected != null && inspected.Printer == TestDestination() && !busy) await DriverOperation(false);
             };
             Button("ChangePrintLog").Click += async delegate { await ChangePrintLog(); };
@@ -240,7 +240,7 @@ namespace PrintRx
                     "Restart printing?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 if (preview) { Status("Staff restart simulated. To verify delegated access, run PrintRx as the staff member."); return; }
                 if (technician) await Capture("before-restart");
-                else await RunBusy("Waiting for the printing service...", delegate { return Task.Run((Func<string>)RestartAsStaff); });
+                else await RunBusy("Waiting for the printing service...", delegate { return Task.Run((Func<string>)RestartAsStaff); }, verifyRestart: true);
             };
             Button("Healthy").Click += async delegate { await Capture("healthy"); };
             Button("Incident").Click += async delegate { await Capture("incident"); };
@@ -393,6 +393,8 @@ namespace PrintRx
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            lastSuccess = null;
+            Find<TextBlock>("Recovery").Visibility = Visibility.Collapsed;
             if (available != null && Find<Border>("UpdateBar").Visibility == Visibility.Visible) ShowRelease(available, false);
             ResetDriverPanel();
             Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
@@ -425,7 +427,6 @@ namespace PrintRx
             if (technician)
             {
                 if (comparison == null) comparison = new ComparisonPanel(Window);
-                RefreshQueues();
             }
             var selected = !technician && Combo("Queue").SelectedIndex > 0 ? Combo("Queue").SelectedItem as string : null;
             RefreshDiagnostics(PrinterReading.Key(selected));
@@ -433,6 +434,7 @@ namespace PrintRx
 
         const string WholePc = "Whole PC / missing printer";
         int queueRefresh;
+        string lastSuccess;
         bool changingList, explicitQueue;
         Dictionary<string, string> queueDrivers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Task queueLoad = Task.FromResult(0);
@@ -444,16 +446,34 @@ namespace PrintRx
             if (!technician) return queueLoad;
             var registered = QueueInventory.Registered();
             queueDrivers.Clear();
+            ShowTrialWarning(DriverTrial.RecoveryFolder, registered);
             ShowQueues(QueueInventory.Merge(registered, new string[0]), !reset);
             int generation = ++queueRefresh;
             queueLoad = Task.Run(() => QueueInventory.Read()).ContinueWith(read => Window.Dispatcher.InvokeAsync(delegate {
                 if (generation != queueRefresh || !technician) return;
-                var printers = read.Result.Printers;
-                queueDrivers = printers.Where(p => p.Reading != null && p.Reading.Driver != null)
-                    .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Reading.Driver, StringComparer.OrdinalIgnoreCase);
-                ShowQueues(QueueInventory.Merge(registered, printers.Select(p => p.Name)), true);
+                ApplyQueues(registered, read.Result);
             }).Task).Unwrap();
             return queueLoad;
+        }
+
+        void ApplyQueues(string[] registered, QueueInventory inventory)
+        {
+            if (report == null) return;
+            report.SetInventory(inventory);
+            var printers = inventory.Printers;
+            queueDrivers = printers.Where(p => p.Reading != null && p.Reading.Driver != null)
+                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Reading.Driver, StringComparer.OrdinalIgnoreCase);
+            var names = QueueInventory.Merge(registered, printers.Select(p => p.Name));
+            ShowQueues(names, true);
+            ShowDiagnostics(null);
+            ShowTrialWarning(DriverTrial.RecoveryFolder, names);
+        }
+
+        void ShowTrialWarning(string folder, string[] names)
+        {
+            string warning = DriverTrial.Warning(folder, names, queueDrivers);
+            Find<TextBlock>("TrialWarning").Text = warning ?? "";
+            Find<Border>("TrialBanner").Visibility = warning == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void ShowQueues(string[] found, bool keepSelection)
@@ -488,18 +508,15 @@ namespace PrintRx
             report = snapshot;
             ShowDiagnostics(selection);
             UpdateControls();
-            if (technician) return;
+            if (technician) { RefreshQueues(); return; }
 
             // A mode switch or a newer refresh can finish before this bounded provider call.
-            Task.Run(delegate {
-                var inventory = QueueInventory.Read();
-                Window.Dispatcher.BeginInvoke(new Action(delegate {
-                    if (report != snapshot) return;
-                    snapshot.SetInventory(inventory);
-                    ShowDiagnostics(selection);
-                    UpdateControls();
-                }));
-            });
+            queueLoad = Task.Run(() => QueueInventory.Read()).ContinueWith(read => Window.Dispatcher.InvokeAsync(delegate {
+                if (report != snapshot) return;
+                snapshot.SetInventory(read.Result);
+                ShowDiagnostics(selection);
+                UpdateControls();
+            }).Task).Unwrap();
         }
 
         async Task ChangePrintLog()
@@ -513,6 +530,11 @@ namespace PrintRx
 
         void ShowDiagnostics(string selectedKey)
         {
+            if (report.InventoryUtc != null)
+                lastSuccess = DateTime.Parse(report.InventoryUtc, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime().ToString("G");
+            string state = report.QueueInventoryStatus;
+            string suffix = state == "OK" ? "" : state == "Not checked" ? " · Refreshing…" : " · " + state;
+            Find<TextBlock>("LastRefresh").Text = "Last successful printer refresh: " + (lastSuccess ?? "None this session") + suffix;
             Find<TextBlock>("Service").Text = "Print Spooler: " + report.PrintSpooler;
             Find<TextBlock>("PrintLog").Text = "Print Job History: " + report.OperationalLog;
             Button("ChangePrintLog").Content = HasLogState
@@ -775,15 +797,33 @@ namespace PrintRx
             try { operation(); } catch (Exception ex) { Status(ex.GetBaseException().Message); }
         }
 
-        async Task RunBusy(string message, Func<Task<string>> work, bool refreshSystem = true)
+        async Task RunBusy(string message, Func<Task<string>> work, bool refreshSystem = true, bool verifyRestart = false)
         {
             if (busy) return;
             busy = true;
             UpdateControls();
             Status(message);
-            try { Status(await work()); }
+            try
+            {
+                StaffReport before = null;
+                if (verifyRestart)
+                {
+                    Find<TextBlock>("Recovery").Visibility = Visibility.Collapsed;
+                    before = await Task.Run(() => StaffReport.Observe(technician ? "Technician" : "Staff"));
+                }
+                try { Status(await work()); }
+                catch (Exception ex) { Status(ex.GetBaseException().Message); }
+                if (refreshSystem) RefreshDiagnostics();
+                if (before != null)
+                {
+                    await queueLoad;
+                    var summary = Find<TextBlock>("Recovery");
+                    summary.Text = "Restart check · " + DateTime.Now.ToString("T") + "\n" + report.Recovery(before);
+                    summary.Visibility = Visibility.Visible;
+                }
+            }
             catch (Exception ex) { Status(ex.GetBaseException().Message); }
-            finally { busy = false; UpdateControls(); if (refreshSystem) RefreshDiagnostics(); }
+            finally { busy = false; UpdateControls(); }
         }
 
         void OpenSettings()
@@ -886,7 +926,7 @@ namespace PrintRx
                 box.Visibility = Visibility.Visible;
                 return current.AwaitingPage ? findings.Split('\n').Last().Trim() + " Select the physical page result, then choose Capture again."
                     : "Capture saved in " + current.DirectoryPath;
-            });
+            }, verifyRestart: verb == "before-restart");
         }
 
         bool ConfirmCapture(string question)

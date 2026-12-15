@@ -73,6 +73,8 @@ jobs:
             build/PrintRx-plugin.zip
             build/staff.png
             build/updates.png
+            build/trial.png
+            build/recovery.png
             build/technician.png
             build/comparison.png
             build/guidance.png

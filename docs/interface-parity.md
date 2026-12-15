@@ -1,6 +1,6 @@
 # Use the GUI or console
 
-These workflows are available in the **PrintRx v0.4.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
+These workflows are available in the **PrintRx v0.5.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
 
 ```powershell
 Start-Process .\PrintRx.exe -ArgumentList '--console staff' -NoNewWindow -Wait

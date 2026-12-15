@@ -181,8 +181,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
 
         StaffReport Read()
         {
-            var report = StaffReport.ReadSystem(Mode);
-            report.SetInventory(QueueInventory.Read());
+            var report = StaffReport.Observe(Mode);
             report.TestPage = latest;
             if (latest != null) report.SelectedQueueKey = latest.QueueKey;
             return report;
@@ -192,6 +191,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
         {
             Console.WriteLine("Print Spooler: {0}\nPrint Job History: {1}\nPrinter lookup: {2}\nVisible printers: {3}",
                 report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus, report.VisibleQueueCount);
+            if (report.InventoryUtc != null) Console.WriteLine("Printer status refreshed (UTC): " + report.InventoryUtc);
             foreach (var printer in report.Picker)
             {
                 var r = printer.Reading;
@@ -259,6 +259,11 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             while (true)
             {
                 Console.WriteLine("\nPrintRx v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
+                if (technician)
+                {
+                    var warning = DriverTrial.Warning(DriverTrial.RecoveryFolder, QueueInventory.Registered(), new Dictionary<string,string>());
+                    if (warning != null) Console.WriteLine(warning.Replace("Drivers → Read drivers", "[A] Driver A/B test"));
+                }
                 Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
                 if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test  [I] Install driver");
                 if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
@@ -290,7 +295,15 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                         case "R":
                             if (technician) { CaseMenu(true); break; }
                             if (Yes("Restart interrupts printing on this PC. Continue?"))
-                                Console.WriteLine(elevated ? "Staff restart simulated." : Desktop.RestartAsStaff());
+                            {
+                                if (elevated) Console.WriteLine("Staff restart simulated.");
+                                else
+                                {
+                                    var priorStatus = Read();
+                                    Console.WriteLine(Desktop.RestartAsStaff());
+                                    Console.WriteLine(Read().Recovery(priorStatus));
+                                }
+                            }
                             break;
                         case "C": RequireTechnician(); CaseMenu(false); break;
                         case "B":
@@ -368,6 +381,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 {
                     if (action != "before-restart" || Yes("Save fresh evidence and restart printing on this PC?"))
                     {
+                        var before = action == "before-restart" ? Read() : null;
                         try { Console.WriteLine(current.Capture(KitPath, action, queue, paper, onset, page, Policy)); }
                         catch (Exception ex)
                         {
@@ -375,6 +389,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             if (current.Previous == null) return;
                             queue = current.Queue;
                         }
+                        finally { if (before != null) Console.WriteLine(Read().Recovery(before)); }
                         Console.WriteLine("Case folder: " + current.DirectoryPath);
                     }
                     else if (current.Previous == null) return;
