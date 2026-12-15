@@ -53,6 +53,12 @@ foreach ($admin in $false,$true) {
         Check ($settings.IsVisible -and $settings.ActualHeight -ge 32) 'Usable settings action'
         Check ($window.FindName('Healthy').IsVisible -eq $admin) 'Role-specific capture visibility'
         Check ($window.FindName('Comparison').IsVisible -eq $admin) 'Saved comparison is available in technician mode'
+        # Moving Advanced outside Workbench must preserve role restrictions and make it the final section.
+        $advancedPanel = $window.FindName('AdvancedPanel')
+        $comparison = $window.FindName('Comparison')
+        Check ($advancedPanel.Header -ceq 'Advanced' -and @($advancedPanel.Parent.Children)[-1] -eq $advancedPanel) 'Advanced is the final section'
+        Check ($advancedPanel.IsVisible -eq $admin -and $advancedPanel.IsEnabled -eq $admin) 'Advanced follows the active role'
+        Check ($advancedPanel.Style -eq $comparison.Style -and $window.FindName('DriverPanel').Style -eq $comparison.Style) 'Advanced and driver testing share the comparison header style'
         # Missing-queue incidents and privileged setup used to require leaving the GUI.
         Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 3) 'Case onset can be selected in technician mode'
         foreach ($action in 'SetupAccess','RemoveAccess','NativeSample','Devices','Events') {
@@ -77,6 +83,7 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('StaffInventory').Text -match '^(Visible printers:|No printers found)') 'Preview finishes automatic discovery without a manual refresh'
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
+            Check (!$window.FindName('InstallDriver').IsEnabled -and !$advancedPanel.IsVisible -and !$advancedPanel.IsEnabled) 'Elevated Staff preview cannot install drivers or access Advanced'
             Check (!$window.FindName('DriverPanel').IsVisible -and !$window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('RestoreDriver').IsEnabled) 'Staff preview cannot inspect or mutate a driver trial'
             Check (!$window.FindName('ChangePrintLog').IsVisible -and !$window.FindName('ChangePrintLog').IsEnabled) 'Elevated staff preview cannot configure print history'
             Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
@@ -89,6 +96,8 @@ foreach ($admin in $false,$true) {
             $queue = $window.FindName('Queue')
             $queue.ItemsSource = [string[]]@('Whole PC / missing printer','QA printer')
             $queue.SelectedIndex = 0
+            $window.UpdateLayout()
+            Check ($window.FindName('InstallDriver').IsVisible -and $window.FindName('InstallDriver').IsEnabled) 'Technician can open the driver wizard before selecting a queue'
             Check (!$window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('SwitchDriver').IsEnabled) 'Whole-PC cases have no driver target'
             $queue.SelectedIndex = 1
             $window.UpdateLayout()

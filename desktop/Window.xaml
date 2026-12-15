@@ -2,6 +2,11 @@
  Title="Printenician" Width="740" SizeToContent="Height" MinWidth="510" MinHeight="390" WindowStartupLocation="CenterScreen"
  Background="#F6F8F8" FontFamily="Segoe UI" FontSize="14" Foreground="#152E34" UseLayoutRounding="True">
  <Window.Resources>
+  <Style x:Key="SectionExpander" TargetType="Expander">
+   <Setter Property="Margin" Value="0,12,0,2"/>
+   <Setter Property="FontSize" Value="16"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Padding" Value="15,8"/><Setter Property="Margin" Value="0,0,9,8"/>
    <Setter Property="MinHeight" Value="36"/><Setter Property="Foreground" Value="#164D51"/>
@@ -68,22 +73,14 @@
      <WrapPanel><Button x:Name="Again" Content="Capture again" Background="#176468" Foreground="White"/>
       <Button x:Name="AttachQueue" Content="Attach reappearing printer…"/><Button x:Name="Export" Content="Export case ZIP"/><Button x:Name="NewCase" Content="New case"/></WrapPanel>
     </StackPanel>
-    <Expander x:Name="DriverPanel" Header="Driver A/B test" Margin="0,4,0,6">
-     <StackPanel Margin="0,6,0,0">
+    <Expander x:Name="DriverPanel" Header="Driver A/B test" Style="{StaticResource SectionExpander}">
+     <StackPanel Margin="0,12,0,0" TextElement.FontSize="14" TextElement.FontWeight="Normal">
       <TextBlock x:Name="DriverStatus" Text="Select a printer and read its installed drivers."/>
       <Label x:Name="DriverBLabel" Target="{Binding ElementName=DriverB}" Padding="0,6,0,0" Content="Alternative driver (B)" Visibility="Collapsed"/>
       <ComboBox x:Name="DriverB" AutomationProperties.Name="Alternative driver (B)" Visibility="Collapsed"/>
-      <WrapPanel><Button x:Name="ReadDrivers" Content="Read drivers"/><Button x:Name="SwitchDriver" Content="Switch to B…" Visibility="Collapsed"/>
+      <WrapPanel><Button x:Name="ReadDrivers" Content="Read drivers"/><Button x:Name="InstallDriver" Content="Install driver…" ToolTip="Open the Windows Add Printer Driver Wizard."/><Button x:Name="SwitchDriver" Content="Switch to B…" Visibility="Collapsed"/>
        <Button x:Name="RestoreDriver" Content="Restore A and defaults…" Visibility="Collapsed"/></WrapPanel>
       <TextBlock Text="Send and save a test page trace with each driver. Check the physical page and paper size, then restore A."/>
-     </StackPanel>
-    </Expander>
-    <Expander Header="Technician tools" Margin="0,4,0,6">
-     <StackPanel>
-      <Label Target="{Binding ElementName=OperatorSid}" Content="Staff SID (from whoami /user in the staff session)"/>
-      <TextBox x:Name="OperatorSid" AutomationProperties.Name="Staff SID"/>
-      <WrapPanel><Button x:Name="SetupAccess" Content="Set up staff restart…"/><Button x:Name="RemoveAccess" Content="Remove staff restart…"/></WrapPanel>
-      <WrapPanel><Button x:Name="NativeSample" Content="Save native checks…"/><Button x:Name="Devices" Content="Device Manager"/><Button x:Name="Events" Content="Event Viewer"/></WrapPanel>
      </StackPanel>
     </Expander>
    </StackPanel>
@@ -143,8 +140,7 @@
    <ProgressBar x:Name="Progress" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6"/>
    <TextBlock x:Name="Status" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,12" FontWeight="SemiBold"/>
    <TextBox x:Name="Findings" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Padding="12" MinHeight="88" MaxHeight="220" VerticalScrollBarVisibility="Auto" BorderBrush="#CEDADB" AutomationProperties.Name="Capture findings"/>
-   <Expander x:Name="Comparison" Header="Compare saved cases" Visibility="Collapsed" Margin="0,12,0,2"
-     FontSize="16" FontWeight="SemiBold">
+   <Expander x:Name="Comparison" Header="Compare saved cases" Visibility="Collapsed" Style="{StaticResource SectionExpander}">
     <StackPanel x:Name="CompareBody" Margin="0,12,0,0" TextElement.FontSize="14">
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
       <StackPanel Margin="0,0,8,0"><Label Target="{Binding ElementName=BaselineCase}" Content="_Baseline case" Padding="0"/>
@@ -176,6 +172,15 @@
        <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="Auto"/>
       </DataGrid.Columns>
      </DataGrid>
+    </StackPanel>
+   </Expander>
+   <Expander x:Name="AdvancedPanel" Header="Advanced" Style="{StaticResource SectionExpander}"
+     Visibility="{Binding ElementName=Workbench, Path=Visibility}" IsEnabled="{Binding ElementName=Workbench, Path=IsEnabled}">
+    <StackPanel Margin="0,12,0,0" TextElement.FontSize="14" TextElement.FontWeight="Normal">
+     <Label Target="{Binding ElementName=OperatorSid}" Content="Staff SID (from whoami /user in the staff session)"/>
+     <TextBox x:Name="OperatorSid" AutomationProperties.Name="Staff SID"/>
+     <WrapPanel><Button x:Name="SetupAccess" Content="Set up staff restart…"/><Button x:Name="RemoveAccess" Content="Remove staff restart…"/></WrapPanel>
+     <WrapPanel><Button x:Name="NativeSample" Content="Save native checks…"/><Button x:Name="Devices" Content="Device Manager"/><Button x:Name="Events" Content="Event Viewer"/></WrapPanel>
     </StackPanel>
    </Expander>
   </StackPanel></ScrollViewer>

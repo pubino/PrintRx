@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.5.0")]
+[assembly: AssemblyVersion("0.2.6.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -116,6 +116,7 @@ namespace Printenician
             };
             Combo("Queue").SelectionChanged += delegate { ResetDriverPanel(); UpdateTraceControls(); };
             Combo("DriverB").SelectionChanged += delegate { UpdateDriverControls(); };
+            Button("InstallDriver").Click += async delegate { await InstallDriver(); };
             Button("ReadDrivers").Click += async delegate { await DriverOperation(false); };
             Button("SwitchDriver").Click += async delegate { if (drivers != null && !drivers.Active) await DriverOperation(true); };
             Button("RestoreDriver").Click += async delegate { if (drivers != null && drivers.Active) await DriverOperation(true); };
@@ -391,12 +392,33 @@ namespace Printenician
             bool selected = technician && TestDestination() != null;
             bool ready = selected && drivers != null && drivers.Printer == TestDestination();
             bool choose = ready && !drivers.Active && drivers.Candidates.Length > 0;
+            Button("InstallDriver").IsEnabled = technician && elevated && !busy;
             Button("ReadDrivers").IsEnabled = selected && !busy;
             Combo("DriverB").Visibility = Find<Label>("DriverBLabel").Visibility = Button("SwitchDriver").Visibility = choose ? Visibility.Visible : Visibility.Collapsed;
             Combo("DriverB").IsEnabled = choose && !busy;
             Button("SwitchDriver").IsEnabled = choose && !busy && Combo("DriverB").SelectedIndex >= 0;
             Button("RestoreDriver").Visibility = ready && drivers.Active ? Visibility.Visible : Visibility.Collapsed;
             Button("RestoreDriver").IsEnabled = ready && drivers.Active && !busy;
+        }
+
+        async Task InstallDriver()
+        {
+            if (!technician || !elevated || busy) return;
+            ResetDriverPanel();
+            var label = Find<TextBlock>("DriverStatus");
+            label.Text = "Finish or cancel the Windows Add Printer Driver Wizard to continue.";
+            bool closed = false;
+            await RunBusy(label.Text, async delegate {
+                try
+                {
+                    await Task.Run((Action)TechnicianTools.InstallDriver);
+                    closed = true;
+                    label.Text = "Wizard closed. Select a printer to read its drivers.";
+                }
+                catch (Exception ex) { label.Text = ex.GetBaseException().Message; }
+                return label.Text;
+            }, false);
+            if (closed && TestDestination() != null) await DriverOperation(false);
         }
 
         async Task DriverOperation(bool change)
