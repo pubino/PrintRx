@@ -96,6 +96,7 @@ foreach ($admin in $false,$true) {
             $queue = $window.FindName('Queue')
             $queue.ItemsSource = [string[]]@('Whole PC / missing printer','QA printer')
             $queue.SelectedIndex = 0
+            $window.UpdateLayout()
             Check ($window.FindName('InstallDriver').IsVisible -and $window.FindName('InstallDriver').IsEnabled) 'Technician can open the driver wizard before selecting a queue'
             Check (!$window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('SwitchDriver').IsEnabled) 'Whole-PC cases have no driver target'
             $queue.SelectedIndex = 1
