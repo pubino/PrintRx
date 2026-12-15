@@ -40,6 +40,10 @@ try {
     $r = Run '--console staff' ("A`r`n`r`n")
     Check ($r.Error -match 'requires Technician' -and $r.Text -notmatch 'Alternative driver B') 'Staff preview rejects the driver menu before reading a queue'
 
+    # The installer is a privileged interactive Windows operation, including in elevated Staff preview.
+    $r = Run '--console staff' ("I`r`n`r`n")
+    Check ($r.Error -match 'requires Technician' -and $r.Text -notmatch '\[I\] Install driver') 'Staff cannot open the driver installer'
+
     # An invalid case selection should allow another answer without dropping the session.
     $r = Run '--console technician' ("L`r`n9`r`n`r`n`r`n")
     Check ($r.Code -eq 0 -and $r.Text -match 'Choose a listed number' -and !$r.Error) 'Recover from an invalid selection without changing the log'

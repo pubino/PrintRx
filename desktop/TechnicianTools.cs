@@ -106,6 +106,22 @@ namespace Printenician
             }
         }
 
+        internal static void InstallDriver()
+        {
+            RequireAdmin();
+            string system = Environment.SystemDirectory;
+            string library = Path.Combine(system, "printui.dll");
+            var wizard = new ProcessStartInfo(Path.Combine(system, "rundll32.exe"), "\"" + library + "\",PrintUIEntry /id") {
+                UseShellExecute = false, WorkingDirectory = system
+            };
+            using (var process = Process.Start(wizard))
+            {
+                process.WaitForExit();
+                if (process.ExitCode != 0)
+                    throw new InvalidOperationException("The Windows Add Printer Driver Wizard closed with code " + process.ExitCode + ".");
+            }
+        }
+
         internal static void OpenTool(bool devices)
         {
             Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "mmc.exe"),

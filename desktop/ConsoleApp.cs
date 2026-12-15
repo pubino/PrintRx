@@ -259,7 +259,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             {
                 Console.WriteLine("\nPrintenician v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
                 Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
-                if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test");
+                if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test  [I] Install driver");
                 if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
                 Console.WriteLine("[M] Switch role  [Enter] Exit");
                 string input = Console.ReadLine();
@@ -308,6 +308,11 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                         case "2": Console.WriteLine(TechnicianTools.Configure(KitPath, false, Ask("Staff SID from whoami /user"), Policy, Yes)); break;
                         case "3": Console.WriteLine(TechnicianTools.Configure(KitPath, true, null, Policy, Yes)); break;
                         case "A": RequireTechnician(); DriverMenu(); break;
+                        case "I":
+                            RequireTechnician();
+                            TechnicianTools.InstallDriver();
+                            Console.WriteLine("Wizard closed. Use A to view installed drivers for a queue.");
+                            break;
                         case "N":
                             var sample = TechnicianTools.NativeSample(KitPath); Console.WriteLine(sample);
                             File.WriteAllText(Ask("Save native checks to text path"), sample); break;

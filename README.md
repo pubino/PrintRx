@@ -42,5 +42,5 @@ Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diag
 
 - [Set up staff restart access, handle policy prompts, or remove the pilot](docs/operations.md)
 - [Interpret findings and select the next test](docs/diagnostics.md)
-- [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.5 QA)](docs/interface-parity.md)
+- [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.6 QA)](docs/interface-parity.md)
 - [Build and test from source](docs/development.md)
