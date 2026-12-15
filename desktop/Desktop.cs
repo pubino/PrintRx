@@ -51,6 +51,7 @@ namespace PrintRx
             {
                 var app = new Application();
                 var desktop = new Desktop(IsAdministrator());
+                if (!prepare) desktop.Window.ContentRendered += delegate { desktop.CheckForUpdates(false); };
                 if (prepare && IsAdministrator())
                     desktop.PrepareCapture(args[0] == "--prepare-healthy");
                 app.Run(desktop.Window);
@@ -69,16 +70,13 @@ namespace PrintRx
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx", "PrintRx.exe"); }
         }
 
-        internal const string ElevationRefusal = @"Technician mode opens only from a copy that IT controls. Ask IT to install PrintRx at C:\Program Files\PrintRx\PrintRx.exe, or right-click an IT-controlled copy and choose Run as administrator.";
+        internal const string ElevationRefusal = @"Technician mode opens only from a copy that IT controls. Ask IT to install PrintRx at C:\Program Files\PrintRx\PrintRx.exe.";
 
         // Choose the executable a technician approves in the Windows elevation prompt. A copy that
         // the signed-in account can replace would let code running as that account become administrator.
-        internal static string ElevationTarget() { return ElevationTarget(typeof(Program).Assembly.Location, InstalledPath); }
-
-        internal static string ElevationTarget(string current, string installed)
+        internal static string ElevationTarget()
         {
-            if (IsAdminControlled(current)) return current;
-            if (File.Exists(installed) && IsAdminControlled(installed)) return installed;
+            if (IsAdminControlled(InstalledPath)) return InstalledPath;
             throw new UnauthorizedAccessException(ElevationRefusal);
         }
 
@@ -132,6 +130,8 @@ namespace PrintRx
         JobTrace trace;
         readonly Action<ProcessStartInfo> launchElevated;
         bool busy;
+        bool checking;
+        Version available;
         DriverTrial drivers;
         PrintCase current = new PrintCase();
         string kit;
@@ -158,9 +158,19 @@ namespace PrintRx
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window = (Window)XamlReader.Load(layout);
             Find<TextBlock>("AppVersion").Text = "v" + typeof(Desktop).Assembly.GetName().Version.ToString(3);
+            Button("CheckUpdates").Click += delegate { CheckForUpdates(true); };
+            Button("DismissUpdate").Click += delegate { Find<Border>("UpdateBar").Visibility = Visibility.Collapsed; };
+            Button("InstallUpdate").Click += async delegate { await InstallUpdate(); };
             Window.MaxHeight = Math.Max(310, SystemParameters.WorkArea.Height - 32);
             Button("Role").Click += delegate { RunSafely(SwitchMode); };
-            Button("Refresh").Click += delegate { RefreshDiagnostics(); };
+            Button("Refresh").Click += async delegate {
+                RefreshDiagnostics();
+                if (!technician) return;
+                var inspected = drivers;
+                ResetDriverPanel();
+                await RefreshQueues();
+                if (inspected != null && inspected.Printer == TestDestination() && !busy) await DriverOperation(false);
+            };
             Button("ChangePrintLog").Click += async delegate { await ChangePrintLog(); };
             Combo("StaffPrinter").SelectionChanged += delegate { ShowPrinterReading(); };
             Button("StaffExport").Click += delegate { RunSafely(ExportStaff); };
@@ -181,7 +191,13 @@ namespace PrintRx
                 trace.PhysicalResult = (string)Combo("TestOutcome").SelectedItem;
                 ShowTraceGuidance();
             };
-            Combo("Queue").SelectionChanged += delegate { ResetDriverPanel(); UpdateTraceControls(); };
+            Combo("Queue").SelectionChanged += delegate {
+                if (changingList) return;
+                explicitQueue = true;
+                ResetDriverPanel();
+                UpdateTraceControls();
+            };
+            Combo("Queue").DropDownClosed += delegate { explicitQueue = true; };
             Combo("DriverB").SelectionChanged += delegate { UpdateDriverControls(); };
             Button("InstallDriver").Click += async delegate { await InstallDriver(); };
             Button("ReadDrivers").Click += async delegate { await DriverOperation(false); };
@@ -251,6 +267,81 @@ namespace PrintRx
             UpdateControls();
         }
 
+        void UpdateNotice(string message, bool offer)
+        {
+            Find<TextBlock>("UpdateMessage").Text = message;
+            Button("InstallUpdate").Visibility = offer ? Visibility.Visible : Visibility.Collapsed;
+            Find<Border>("UpdateBar").Visibility = Visibility.Visible;
+        }
+
+        internal async void CheckForUpdates(bool manual)
+        {
+            if (checking || busy) return;
+            bool enabled;
+            try { enabled = Updates.Enabled; }
+            catch (InvalidOperationException ex) { UpdateNotice(ex.Message, false); return; }
+            if (!enabled)
+            {
+                if (manual) UpdateNotice("IT manages updates on this PC.", false);
+                return;
+            }
+            available = null;
+            checking = true;
+            try
+            {
+                if (manual) UpdateNotice("Checking for updates…", false);
+                var latest = await Task.Run(() => Updates.Latest());
+                if (!Window.IsVisible) return;
+                ShowRelease(latest, manual);
+            }
+            catch (Exception)
+            {
+                if (manual) UpdateNotice("Could not check for updates. Check your connection and try again.", false);
+            }
+            finally { checking = false; }
+        }
+
+        internal void ShowRelease(Version latest, bool manual)
+        {
+            if (latest <= Updates.Current)
+            {
+                if (manual) UpdateNotice("PrintRx is up to date.", false);
+                return;
+            }
+            available = latest;
+            bool install = (!elevated || technician) && Updates.CanInstall(typeof(Desktop).Assembly.Location, elevated);
+            string message = "PrintRx v" + latest.ToString(3) + " is available.";
+            UpdateNotice(install ? message : message + " Ask IT to update this copy.", install);
+        }
+
+        async Task InstallUpdate()
+        {
+            if (available == null || busy || checking || (elevated && !technician)) return;
+            if (comparison != null && comparison.IsBusy) { UpdateNotice("Finish the case comparison first.", true); return; }
+            if (MessageBox.Show(Window, "Restart PrintRx to install v" + available.ToString(3) +
+                "? Save any test results or comparisons you need before continuing. Saved cases stay on this PC.",
+                "Update PrintRx", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            busy = true;
+            UpdateControls();
+            Find<TabControl>("TechTabs").IsEnabled = false;
+            Button("DismissUpdate").IsEnabled = false;
+            UpdateNotice("Downloading and verifying PrintRx…", false);
+            try
+            {
+                await Task.Run(() => Updates.Install(available));
+                busy = false;
+                Window.Close();
+            }
+            catch (Exception ex)
+            {
+                busy = false;
+                UpdateControls();
+                Button("DismissUpdate").IsEnabled = true;
+                Find<TabControl>("TechTabs").IsEnabled = technician;
+                UpdateNotice(ex is InvalidDataException ? ex.Message : "Update failed. Try again or ask IT for help.", true);
+            }
+        }
+
         static ProcessStartInfo ElevationRequest()
         {
             return new ProcessStartInfo(Program.ElevationTarget()) {
@@ -302,6 +393,7 @@ namespace PrintRx
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
+            if (available != null && Find<Border>("UpdateBar").Visibility == Visibility.Visible) ShowRelease(available, false);
             ResetDriverPanel();
             Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
             Place("Overview", technician ? "DiagnosticsHost" : "StaffHost");
@@ -333,7 +425,7 @@ namespace PrintRx
             if (technician)
             {
                 if (comparison == null) comparison = new ComparisonPanel(Window);
-                if (Combo("Queue").Items.Count == 0) RefreshQueues();
+                RefreshQueues();
             }
             var selected = !technician && Combo("Queue").SelectedIndex > 0 ? Combo("Queue").SelectedItem as string : null;
             RefreshDiagnostics(PrinterReading.Key(selected));
@@ -341,16 +433,18 @@ namespace PrintRx
 
         const string WholePc = "Whole PC / missing printer";
         int queueRefresh;
+        bool changingList, explicitQueue;
         Dictionary<string, string> queueDrivers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Task queueLoad = Task.FromResult(0);
 
         // Show registered queues at once, then add per-user connections from the print system.
         // A stalled print provider delays only the second step and never blocks the window.
-        Task RefreshQueues()
+        Task RefreshQueues(bool reset = false)
         {
             if (!technician) return queueLoad;
             var registered = QueueInventory.Registered();
-            ShowQueues(QueueInventory.Merge(registered, new string[0]), false);
+            queueDrivers.Clear();
+            ShowQueues(QueueInventory.Merge(registered, new string[0]), !reset);
             int generation = ++queueRefresh;
             queueLoad = Task.Run(() => QueueInventory.Read()).ContinueWith(read => Window.Dispatcher.InvokeAsync(delegate {
                 if (generation != queueRefresh || !technician) return;
@@ -365,14 +459,24 @@ namespace PrintRx
         void ShowQueues(string[] found, bool keepSelection)
         {
             var combo = Combo("Queue");
-            string selected = keepSelection && combo.SelectedIndex > 0 ? combo.SelectedItem as string : null;
+            if (!keepSelection) explicitQueue = false;
+            string before = combo.SelectedItem as string;
+            string selected = keepSelection && (explicitQueue || current.Previous != null || busy) ? before : null;
             var names = new List<string> { WholePc };
             names.AddRange(found);
             // An open case stays bound to its queue even if the queue disappears from both sources.
             if (selected != null && !names.Contains(selected, StringComparer.OrdinalIgnoreCase)) names.Add(selected);
-            combo.ItemsSource = names;
-            if (selected != null) combo.SelectedItem = names.First(n => string.Equals(n, selected, StringComparison.OrdinalIgnoreCase));
-            else combo.SelectedIndex = names.Count == 2 ? 1 : 0;
+            if (combo.Items.Cast<string>().SequenceEqual(names) && keepSelection && selected != null) return;
+            changingList = true;
+            try
+            {
+                combo.ItemsSource = names;
+                if (selected != null) combo.SelectedItem = names.First(n => string.Equals(n, selected, StringComparison.OrdinalIgnoreCase));
+                else combo.SelectedIndex = names.Count == 2 ? 1 : 0;
+            }
+            finally { changingList = false; }
+            if (before != combo.SelectedItem as string) ResetDriverPanel();
+            UpdateTraceControls();
         }
 
         void RefreshDiagnostics(string preferredKey = null)
@@ -461,6 +565,7 @@ namespace PrintRx
             bool hasCapture = current.Previous != null;
             foreach (string name in new[] { "Role", "Refresh", "Settings", "Repair" }) Button(name).IsEnabled = !busy;
             foreach (string name in new[] { "Advanced", "Healthy", "Incident", "Again", "Export", "NewCase" }) Button(name).IsEnabled = technician && !busy;
+            Button("InstallUpdate").IsEnabled = !busy;
             Button("ChangePrintLog").IsEnabled = technician && !busy && HasLogState;
             bool inventoryReady = report != null && report.QueueInventoryStatus != "Not checked";
             Button("Refresh").IsEnabled = !busy && (technician || inventoryReady);
@@ -661,7 +766,7 @@ namespace PrintRx
             Combo("Page").SelectedIndex = 0;
             Find<TextBox>("Findings").Visibility = Visibility.Collapsed;
             Status("Choose a printer for the next case.");
-            RefreshQueues();
+            RefreshQueues(true);
             UpdateControls();
         }
 
@@ -693,6 +798,7 @@ namespace PrintRx
         // when this observation stops early.
         internal static string RestartAsStaff(CancellationToken stop)
         {
+            stop.ThrowIfCancellationRequested();
             dynamic folder, task;
             DateTime last;
             try
@@ -702,6 +808,7 @@ namespace PrintRx
                 folder = scheduler.GetFolder(@"\");
                 task = folder.GetTask("PrintDr-RestartSpooler");
                 last = task.LastRunTime;
+                stop.ThrowIfCancellationRequested();
                 task.Run(null);
             }
             catch (Exception) { return "Restart is unavailable for this account. Ask IT to set up staff access on this PC."; }
@@ -791,7 +898,7 @@ namespace PrintRx
                 : "Windows verified the Princeton University signature. Add this signing certificate to your Windows account's Trusted Publishers? " +
                   "This also approves other scripts signed with this certificate until you or IT remove it.\n\n" +
                   "PrintRx releases use short-lived certificates, so expect this question again after an update. " +
-                  "Approving removes expired Princeton University certificates that PrintRx added earlier.\n\nCertificate thumbprint: " + question.Substring(10);
+                  "An approval also trusts other scripts signed with this certificate.\n\nCertificate thumbprint: " + question.Substring(10);
             return MessageBox.Show(Window, message, policy ? "Allow printer diagnostics?" : "Trust Princeton University?",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
@@ -871,8 +978,8 @@ namespace PrintRx
             if (!string.IsNullOrEmpty(root) && Directory.Exists(root)) Directory.Delete(root, true);
         }
 
-        // A crash or forced close skips Release. Remove kits whose owner process has exited, and
-        // unmarked kits from older versions once they are old enough not to be mid-extraction.
+        // A name and age cannot establish ownership. Leave legacy, malformed and modified
+        // folders for IT. A PID alone cannot identify a process after Windows reuses it.
         static void RemoveAbandoned()
         {
             string[] folders;
@@ -886,20 +993,42 @@ namespace PrintRx
                     var info = new DirectoryInfo(folder);
                     if (!KitName.IsMatch(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     string marker = Path.Combine(folder, Owner);
-                    bool abandoned = File.Exists(marker) ? !Running(File.ReadAllText(marker).Trim())
-                        : DateTime.UtcNow - info.CreationTimeUtc > TimeSpan.FromMinutes(10);
-                    if (abandoned) Directory.Delete(folder, true);
+                    if (!Program.IsAdminControlled(marker) || new FileInfo(marker).Length > 64 ||
+                        Running(File.ReadAllText(marker).Trim())) continue;
+                    if (KitContentsOnly(info, "kit/")) Directory.Delete(folder, true);
                 }
                 catch (IOException) { } // In use or already removed. Try again on the next extraction.
                 catch (UnauthorizedAccessException) { }
             }
         }
 
+        static bool KitContentsOnly(DirectoryInfo directory, string prefix)
+        {
+            string[] resources = typeof(Kit).Assembly.GetManifestResourceNames();
+            foreach (var entry in directory.GetFileSystemInfos())
+            {
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if (prefix == "kit/" && entry.Name == Owner) continue;
+                string name = prefix + entry.Name;
+                var child = entry as DirectoryInfo;
+                if (child == null)
+                {
+                    if (!resources.Contains(name) || !Program.IsAdminControlled(entry.FullName)) return false;
+                }
+                else if (!resources.Any(r => r.StartsWith(name + "/", StringComparison.Ordinal)) ||
+                    !KitContentsOnly(child, name + "/")) return false;
+            }
+            return true;
+        }
+
         static bool Running(string owner)
         {
             string[] parts = owner.Split(' ');
             int id;
-            if (parts.Length != 2 || !int.TryParse(parts[0], out id)) return false;
+            long ticks;
+            if (parts.Length != 2 || !int.TryParse(parts[0], out id) || id <= 0 ||
+                !long.TryParse(parts[1], out ticks) || ticks <= 0 || ticks > DateTime.UtcNow.Ticks ||
+                owner != id + " " + ticks) return true;
             try { using (var process = Process.GetProcessById(id)) return Identity(process) == owner; }
             catch (ArgumentException) { return false; }      // No process has this ID.
             catch (InvalidOperationException) { return false; } // The process exited while reading it.

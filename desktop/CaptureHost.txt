@@ -59,11 +59,8 @@ try {
         $store.Open('ReadWrite')
         try {
             $store.Add($cert)
-            # Trusted Signing certificates last a few days, so each release can add one. Remove
-            # expired certificates for this identity that this release does not use.
-            foreach ($old in @($store.Certificates)) {
-                if ($old.NotAfter -lt [datetime]::Now -and !$certs.ContainsKey($old.Thumbprint) -and (Test-PrintRxIdentity $old)) { $store.Remove($old) }
-            }
+            # Other bundled scripts and older deployments can still rely on expired
+            # timestamped signers. Only the administrator can revoke their approval.
         } finally { $store.Close() }
     }
     # The console kit also writes findings to the information stream. Keep the prompt channel separate.

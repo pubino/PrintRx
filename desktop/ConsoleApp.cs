@@ -95,7 +95,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             return Yes(question.StartsWith("policy ", StringComparison.Ordinal)
                 ? "Use process-only " + question.Substring(7) + " for this operation?"
                 : "Trust this verified Princeton University signer for this Windows account, including other scripts it signs? " +
-                  "Updates use new short-lived certificates and ask again. Approving removes expired ones. " + question.Substring(10));
+                  "Updates use new short-lived certificates and ask again. Approval also trusts other scripts signed with this certificate. " + question.Substring(10));
         }
 
         static Dictionary<string,string> Options(string[] args, params string[] allowed)

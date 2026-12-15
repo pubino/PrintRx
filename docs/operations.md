@@ -1,5 +1,14 @@
 # Pilot setup and removal
 
+## Updates
+
+On launch, the desktop app checks GitHub for a newer stable version. Offline startup stays quiet. Click the version number to retry. Save open results before confirming **Update and restart**. PrintRx checks the SHA-256 checksum, product, version, timestamp and Princeton signing identity using Windows PowerShell before replacing the EXE.
+
+- **Staff** can update a writable portable `PrintRx.exe` without administrator rights. For an IT installation, ask a technician to update the installed copy.
+- **IT** can update `%ProgramFiles%\PrintRx\PrintRx.exe` from Technician mode. To use Intune exclusively, set the machine environment variable `PRINTRX_UPDATES` to `0` and start a fresh session. This disables automatic and manual checks. Use `1` or leave it unset to allow checks. A machine setting takes precedence over the process setting. Allow HTTPS to GitHub and release-assets.githubusercontent.com for self-updates. The check sends the app version and no printer data.
+- **Rollback** Close all copies. Move the new EXE aside, verify the signature of `PrintRx.previous.exe` beside it, then rename that backup to `PrintRx.exe`. Use an administrator account for Program Files. Saved cases and permissions stay in place.
+- **ChatGPT plugin** [Update the whole plugin](desktop-plugin.md) separately. Console and MCP launches never check for app updates.
+
 ## Advanced
 
 Open **Technician** mode and select the **Advanced** tab.
@@ -29,7 +38,7 @@ Staff GUI actions use Windows directly. Technician captures and restarts show co
 | Prompt or restriction | Action |
 | --- | --- |
 | Local Restricted policy | Review the offered process-only policy change. Choose **Yes** to use the displayed policy for this operation or **No** to cancel before collection or restart. |
-| PrintRx asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. PrintRx checks the publisher name, the Microsoft identity-verification issuer and the validated identity of the release. The signing service issues a new certificate every few days, so a later release can ask again. After each approval, PrintRx removes expired certificates of the same identity from **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
+| PrintRx asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. PrintRx checks the publisher name, the Microsoft identity-verification issuer and the validated identity of the release. The signing service issues a new certificate every few days, so a later release can ask again. Older timestamped scripts may still need an expired signing certificate. PrintRx preserves prior approvals. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
 | Invalid or missing signature on a release file | Download a fresh copy and check the publisher and checksum. |
 | Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, use **Advanced → Save native checks…**, or launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
@@ -50,4 +59,4 @@ The picker lists installed driver names for the PC’s architecture. Two release
 
 For removal, use **Advanced → Remove staff restart…** or console option **3**, review the preview and confirm. Close the app and delete the executable. Review saved cases separately under the collecting account’s profile. Keep any ticket evidence required by local retention policy.
 
-For an Intune pilot, package the approved executable and setup script as a Win32 app. Install under System to a protected folder, supply the intended staff or group SID, and provide a normal-user shortcut. Detect the executable version and expected task grant. Uninstall the task with `Configure-PrintRepair.ps1 -Remove`, then remove the shortcut and executable. [Intune Win32 deployment](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32)
+For an Intune pilot, package the approved executable and setup script as a Win32 app. Install under System to `%ProgramFiles%\PrintRx`, supply the intended staff or group SID, and provide a normal-user shortcut. Detect the executable version and expected task grant. Uninstall the task with `Configure-PrintRepair.ps1 -Remove`, then remove the shortcut and executable. [Intune Win32 deployment](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32)

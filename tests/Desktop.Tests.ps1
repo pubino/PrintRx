@@ -49,6 +49,43 @@ function Save-View($window, $file) {
 }
 # GUI captures previously opened an interactive cmd.exe and stalled at its policy prompt.
 $flags = [Reflection.BindingFlags]'Static, NonPublic'
+# Only stable tags from this repository and a single matching hash may reach installation.
+$updates = $assembly.GetType('PrintRx.Updates')
+$tag = $updates.GetMethod('ParseRelease',$flags)
+$prefix = 'https://github.com/pubino/PrintRx/releases/tag/v'
+Check ($tag.Invoke($null,@(($prefix + '1.2.3'))) -eq [version]'1.2.3.0') 'Normalize stable release versions'
+foreach ($bad in '1.2','1.2.3-rc1','1.2.3.4','1.2.3?other') {
+    $rejected = $false
+    try { $null = $tag.Invoke($null,@(($prefix + $bad))) } catch { $rejected = $_.Exception.GetBaseException() -is [IO.InvalidDataException] }
+    Check $rejected "Reject unexpected tag $bad"
+}
+$digest = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  PrintRx.exe'
+$hashCheck = $updates.GetMethod('CheckHash',$flags)
+$hashCheck.Invoke($null,@($digest,[Text.Encoding]::ASCII.GetBytes('abc')))
+foreach ($bad in $digest.Substring(1),"$digest
+$digest",('0' * 64 + '  PrintRx.exe')) {
+    $rejected = $false
+    try { $hashCheck.Invoke($null,@($bad,[Text.Encoding]::ASCII.GetBytes('abc'))) } catch { $rejected = $_.Exception.GetBaseException() -is [IO.InvalidDataException] }
+    Check $rejected 'Reject missing, duplicate or mismatched hashes'
+}
+$rejected = $false
+try { $updates.GetMethod('Verify',$flags).Invoke($null,@($assembly.Location,$assembly.GetName().Version)) }
+catch { $rejected = $_.Exception.GetBaseException().Message -like '*signature*' }
+Check $rejected 'The updater refuses an unsigned CI build'
+# A canceled call must stop before discovery, task scheduler access or writing to a worker.
+$cancelledToken = [Threading.CancellationToken]::new($true)
+$deadline = $assembly.GetType('PrintRx.ChatPrompts').GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0].Invoke(@([timespan]::FromMilliseconds(5)))
+try {
+    Start-Sleep -Milliseconds 30
+    $stopped = $false
+    try { $null = $assembly.GetType('PrintRx.QueueInventory').GetMethod('ReadForRequest',$flags).Invoke($null,@($deadline)) }
+    catch { $stopped = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+    Check $stopped 'Expired discovery has no independent twelve second budget'
+} finally { $deadline.Dispose() }
+$stopped = $false
+try { $assembly.GetType('PrintRx.JobTrace').GetMethod('RunWorker',$flags,$null,[type[]]@([string],[string],[Action[PrintRx.TraceStep]],[Threading.CancellationToken]),$null).Invoke($null,@('missing-qa',$null,$null,$cancelledToken)) }
+catch { $stopped = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+Check $stopped 'Canceled test page cannot start the print worker'
 $workerType = $assembly.GetType('PrintRx.CaptureWorker')
 Check ($null -ne $workerType) 'GUI capture requires a windowless worker'
 $info = $workerType.GetMethod('StartInfo', $flags).Invoke($null, @($root.PSObject.BaseObject, $null))
@@ -126,7 +163,24 @@ foreach ($admin in $false,$true) {
             # A missing or newly selected queue must never offer a stale driver mutation.
             $tabs.SelectedItem = $window.FindName('DriverPanel')
             $queue = $window.FindName('Queue')
-            $queue.ItemsSource = [string[]]@('Whole PC / missing printer','QA printer')
+            # A late inventory used to silently bind whole-PC captures to the sole queue.
+            $internal = [Reflection.BindingFlags]'Instance,NonPublic'
+            $showQueues = $ui.GetType().GetMethod('ShowQueues',$internal)
+            $showQueues.Invoke($ui,@([string[]]@('QA printer'),$false))
+            $queue.SelectedIndex = 0
+            $showQueues.Invoke($ui,@([string[]]@('QA printer'),$true))
+            Check ($queue.SelectedIndex -eq 0) 'Discovery preserves an explicit whole PC choice'
+            $counter = $ui.GetType().GetField('queueRefresh',$internal)
+            $before = $counter.GetValue($ui)
+            $window.FindName('Refresh').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Wait-Panel { $ui.GetType().GetField('queueLoad',$internal).GetValue($ui).IsCompleted }
+            Check ($counter.GetValue($ui) -gt $before -and $queue.SelectedIndex -eq 0) 'Refresh re-reads the inventory without moving the selection'
+            $showQueues.Invoke($ui,@([string[]]@('QA printer'),$false))
+            $queue.SelectedIndex = 0
+            $queue.SelectedIndex = 1
+            $showQueues.Invoke($ui,@([string[]]@('Different printer'),$true))
+            Check ($queue.SelectedItem -eq 'QA printer') 'A missing queue stays selected across refresh'
+            $showQueues.Invoke($ui,@([string[]]@('QA printer'),$false))
             $queue.SelectedIndex = 0
             $window.UpdateLayout()
             Check ($window.FindName('InstallDriver').IsVisible -and $window.FindName('InstallDriver').IsEnabled) 'Technician can open the driver wizard before selecting a queue'
@@ -186,7 +240,7 @@ try {
     # Location alone is not enough: an IT folder under Program Files can still grant Users write access.
     $programType = $assembly.GetType('PrintRx.Program')
     $controlled = $programType.GetMethod('IsAdminControlled',$flags)
-    $target = $programType.GetMethod('ElevationTarget',$flags,$null,[type[]]@([string],[string]),$null)
+    $target = $programType.GetMethod('ElevationTarget',$flags)
     $open = [string](Join-Path $env:ProgramFiles ('PrintRx-QA-' + [guid]::NewGuid().ToString('N')))
     try {
         $null = [IO.Directory]::CreateDirectory($open)
@@ -195,13 +249,10 @@ try {
         $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($users,'Modify','ContainerInherit,ObjectInherit','None','Allow'))
         Set-Acl -LiteralPath $open -AclObject $acl
-        Check (!$controlled.Invoke($null,@($assembly.Location))) 'A build folder owned by the signed-in account is not administrator-controlled'
         Check ($controlled.Invoke($null,@($installed))) 'The Program Files installation is administrator-controlled'
         Check (!$controlled.Invoke($null,@([string](Join-Path $open 'PrintRx.exe')))) 'A Program Files folder that grants Users write access is rejected'
-        Check ($target.Invoke($null,@($installed,[string](Join-Path $open 'missing.exe'))) -eq $installed) 'A protected running copy elevates itself'
-        $reason = ''
-        try { $null = $target.Invoke($null,@($assembly.Location,[string](Join-Path $open 'PrintRx.exe'))) } catch { $reason = $_.Exception.GetBaseException().Message }
-        Check ($reason -like '*Program Files\PrintRx*') 'No protected copy means no elevation request'
+        Check ($target.GetParameters().Count -eq 0 -and $target.Invoke($null,@()) -eq $installed) 'No caller can substitute an alternate elevation target'
+        Check (!$updates.GetMethod('CanInstall',$flags).Invoke($null,@($installed,$false))) 'Staff cannot replace the installed IT copy'
     } finally { Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue }
 } finally {
     if ($createdInstall) { Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -343,6 +394,24 @@ try {
     $staffWindow.Show()
     try {
         Wait-Panel { $staffWindow.FindName('StaffExport').IsEnabled }
+        # Managed PCs must not contact GitHub, even on a manual check.
+        $setting = $env:PRINTRX_UPDATES
+        try {
+            $env:PRINTRX_UPDATES = '0'
+            $staffUi.GetType().GetMethod('CheckForUpdates',$instanceFlags).Invoke($staffUi,@($false))
+            Check (!$staffWindow.FindName('UpdateBar').IsVisible) 'Managed startup stays quiet'
+            $staffWindow.FindName('CheckUpdates').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            Check ($staffWindow.FindName('UpdateMessage').Text -like '*IT manages*') 'Version button explains management'
+        } finally { $env:PRINTRX_UPDATES = $setting }
+        $offer = $staffUi.GetType().GetMethod('ShowRelease',$instanceFlags)
+        $offer.Invoke($staffUi,@($assembly.GetName().Version,$true))
+        Check (!$staffWindow.FindName('InstallUpdate').IsVisible) 'Never offer a reinstall'
+        $offer.Invoke($staffUi,@([version]'99.0.0.0',$false))
+        $staffWindow.UpdateLayout()
+        Check ($staffWindow.FindName('InstallUpdate').IsVisible) 'Portable staff can choose a newer version'
+        Save-View $staffWindow (Join-Path $root 'build\updates.png')
+        $staffWindow.FindName('DismissUpdate').RaiseEvent([Windows.RoutedEventArgs]::new($click))
+        Check (!$staffWindow.FindName('UpdateBar').IsVisible) 'Dismissal does not require installation'
         $snapshot = $staffUi.GetType().GetField('report',$instanceFlags).GetValue($staffUi)
         foreach ($count in 0,1,2) {
             $printers = @(for ($i=0; $i -lt $count; $i++) { @{Name="Fixture $i";Reading=@{QueueKey="key-$i";Status='Ready'}} })
@@ -550,11 +619,13 @@ try {
     $ended.WaitForExit()
     $self = Get-Process -Id $PID
     $fixtures = @{}
-    foreach ($name in 'abandoned','legacy','active','fresh','unrelated') {
+    foreach ($name in 'abandoned','legacy','active','fresh','unrelated','invalid','extra') {
         $folder = Join-Path $env:ProgramFiles ($(if ($name -eq 'unrelated') { 'PrintRx-keep-' } else { 'PrintRx-' }) + [guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory($folder)
-        [IO.File]::WriteAllText((Join-Path $folder 'Capture.ps1'), '# synthetic kit file')
-        if ($name -eq 'abandoned') { [IO.File]::WriteAllText((Join-Path $folder $owner), "$($ended.Id) $($ended.StartTime.ToUniversalTime().Ticks)") }
+        [IO.File]::WriteAllText((Join-Path $folder 'Configure-PrintRepair.ps1'), '# synthetic kit file')
+        if ($name -eq 'extra') { [IO.File]::WriteAllText((Join-Path $folder 'notes.txt'), 'retain') }
+        if ($name -eq 'invalid') { [IO.File]::WriteAllText((Join-Path $folder $owner), 'invalid') }
+        if ($name -in 'abandoned','extra') { [IO.File]::WriteAllText((Join-Path $folder $owner), "$($ended.Id) $($ended.StartTime.ToUniversalTime().Ticks)") }
         if ($name -eq 'active') { [IO.File]::WriteAllText((Join-Path $folder $owner), "$PID $($self.StartTime.ToUniversalTime().Ticks)") }
         if ($name -in 'legacy','unrelated','abandoned') { [IO.Directory]::SetCreationTimeUtc($folder, [datetime]::UtcNow.AddDays(-2)) }
         $fixtures[$name] = $folder
@@ -565,7 +636,8 @@ try {
     $kit = $kitType.GetMethod('Extract', $flags).Invoke($null, @())
     try {
         try {
-            Check (!(Test-Path -LiteralPath $fixtures.abandoned) -and !(Test-Path -LiteralPath $fixtures.legacy)) 'Extraction removes kits left by an interrupted session'
+            Check (!(Test-Path -LiteralPath $fixtures.abandoned)) 'Extraction removes kits left by an interrupted session'
+            Check ((Test-Path $fixtures.legacy) -and (Test-Path $fixtures.invalid) -and (Test-Path $fixtures.extra)) 'Unknown ownership or unrelated contents prevent deletion'
             Check ((Test-Path -LiteralPath $fixtures.active) -and (Test-Path -LiteralPath $fixtures.fresh) -and (Test-Path -LiteralPath $fixtures.unrelated)) 'Cleanup keeps kits in use, kits being created, and other folders'
             Check ((Get-Content -LiteralPath (Join-Path $kit $owner)) -eq "$PID $($self.StartTime.ToUniversalTime().Ticks)") 'Each kit records its owner process'
         } finally {
@@ -602,9 +674,7 @@ try {
             $questions.Add($q)
             return ($q -like 'policy *' -or ($q -like 'publisher *' -and $added.Thumbprint -contains $q.Substring(10)))
         }
-        # Trusted Signing certificates last a few days, so every release can add one to
-        # Trusted Publishers. Approving a new one removes expired certificates for the same
-        # verified identity and leaves every other certificate alone.
+        # Timestamped scripts signed by another certificate can outlive its expiration.
         $trustFixtures = @{}
         if ($TestApprovedPublisher) {
             $past = (Get-Date).AddDays(-3); $expired = (Get-Date).AddDays(-1); $future = (Get-Date).AddDays(3)
@@ -618,11 +688,10 @@ try {
         }
         try {
             $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $allowKnown))
-            if ($TestApprovedPublisher -and !$added.Count) { Skip 'The signing certificates were already trusted, so no approval could prune expired ones.' }
-            elseif ($TestApprovedPublisher) {
+            if ($TestApprovedPublisher) {
                 $trusted = 'Cert:\CurrentUser\TrustedPublisher\'
-                Check (!(Test-Path -LiteralPath ($trusted + $trustFixtures.stale.Thumbprint))) 'Approving a new signing certificate removes an expired one for the same identity'
-                Check ((Test-Path -LiteralPath ($trusted + $trustFixtures.current.Thumbprint)) -and (Test-Path -LiteralPath ($trusted + $trustFixtures.other.Thumbprint))) 'Pruning keeps unexpired certificates and other identities'
+                Check (Test-Path -LiteralPath ($trusted + $trustFixtures.stale.Thumbprint)) 'Approval preserves expired signing certificates for other scripts'
+                Check ((Test-Path -LiteralPath ($trusted + $trustFixtures.current.Thumbprint)) -and (Test-Path -LiteralPath ($trusted + $trustFixtures.other.Thumbprint))) 'Approval keeps unexpired certificates and other identities'
                 Check (@($added | Where-Object { !(Test-Path -LiteralPath ($trusted + $_.Thumbprint)) }).Count -eq 0) 'Certificates used by this release stay trusted even after they expire'
             }
         } finally {
