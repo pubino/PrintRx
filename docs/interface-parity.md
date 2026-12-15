@@ -1,12 +1,12 @@
 # Use the GUI or console
 
-These workflows are available in the **v0.2.6 QA build**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
+These workflows are available in the **v0.2.7 QA build**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
 
 ```powershell
 Start-Process .\Printenician.exe -ArgumentList '--console staff' -NoNewWindow -Wait
 ```
 
-Technicians can open **Console** in the GUI or use `--console technician` from an administrator-controlled installation. **M** switches roles. Staff switching to Technician receive a Windows elevation prompt when required. In elevated Staff preview, test pages print normally and restart requests are simulated.
+Technicians can open **Advanced → Console** in the GUI or use `--console technician` from an administrator-controlled installation. **M** switches roles. Staff switching to Technician receive a Windows elevation prompt when required. In elevated Staff preview, test pages print normally and restart requests are simulated.
 
 | Task | GUI | Interactive console |
 | --- | --- | --- |
@@ -16,10 +16,10 @@ Technicians can open **Console** in the GUI or use `--console technician` from a
 | Open Windows printer settings or request a restart | Open printers or Restart printing | **P** or **R** |
 | Capture a baseline or investigate a failure | Select printer, expected paper and onset, then Capture healthy baseline or Capture incident | **C**, select printer, paper, onset and case type |
 | Follow a case, including after a restart | Capture again, Attach reappearing printer, Restart printing or Export case ZIP | Inside the case use **C**, **S**, **R** or **Z**. Enter finishes the case. |
-| Install an additional local driver | Technician → Driver A/B test → Install driver… | **I** opens the Windows Add Printer Driver Wizard |
-| Test a different installed driver on the same queue and restore A | Technician → Driver A/B test | **A** to inspect, switch or restore. Use **T** for each test page. |
-| Trace a test job and save stage-specific findings | Technician → Test page and job trace | Technician → **T**, record output and enter a trace JSON path |
-| Compare two cases, export or clear | Compare saved cases → select captures → Compare captures, Export comparison or Clear comparison | **B**, select two cases and captures, then **X** to export or **K** to clear |
+| Install an additional local driver | Technician → Drivers → Install driver… | **I** opens the Windows Add Printer Driver Wizard |
+| Test a different installed driver on the same queue and restore A | Technician → Drivers | **A** to inspect, switch or restore. Use **T** for each test page. |
+| Trace a test job and save stage-specific findings | Diagnostics or Drivers → Send test page → Job timeline | Technician → **T**, record output and enter a trace JSON path |
+| Compare two cases, export or clear | Compare cases → select captures → Compare captures, Export comparison or Clear comparison | **B**, select two cases and captures, then **X** to export or **K** to clear |
 | Enable or disable future print history | Diagnostics → Enable print log or Disable print log | **L** |
 | Preview and apply staff restart access | Advanced → Set up staff restart or Remove staff restart | **2** or **3** |
 | Collect checks when scripts are restricted | Advanced → Save native checks, Device Manager or Event Viewer | **N**, **D** or **V** |

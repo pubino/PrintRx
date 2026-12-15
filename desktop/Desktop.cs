@@ -14,7 +14,7 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.6.0")]
+[assembly: AssemblyVersion("0.2.7.0")]
 [assembly: AssemblyProduct("Printenician")]
 
 namespace Printenician
@@ -140,6 +140,12 @@ namespace Printenician
             Button("Events").Click += delegate { if (technician && !busy) RunSafely(() => TechnicianTools.OpenTool(false)); };
             Combo("Page").ItemsSource = new[] { "Untested", "Printed correctly", "Wrong paper size", "No page printed" };
             Combo("Page").SelectedIndex = 0;
+            var tabs = Find<TabControl>("TechTabs");
+            tabs.SelectionChanged += delegate(object sender, SelectionChangedEventArgs args) {
+                if (args.OriginalSource != tabs) return;
+                if (tabs.SelectedItem == Find<TabItem>("DriverPanel")) Place("TracePanel", "DriverTestHost");
+                else if (tabs.SelectedItem == Find<TabItem>("DiagnosticsTab")) Place("TracePanel", "DiagnosticTestHost");
+            };
             SetMode(technicianView && elevated);
             Button("Settings").Click += delegate { RunSafely(OpenSettings); };
             Button("Repair").Click += async delegate
@@ -209,14 +215,23 @@ namespace Printenician
             }
         }
 
+        void Place(string panelName, string hostName)
+        {
+            var panel = Find<StackPanel>(panelName);
+            var host = Find<StackPanel>(hostName);
+            var previous = (Panel)panel.Parent;
+            if (previous == host) return;
+            previous.Children.Remove(panel);
+            host.Children.Insert(0, panel);
+        }
+
         void SetMode(bool useTechnician)
         {
             technician = useTechnician;
             ResetDriverPanel();
             Find<StackPanel>("StaffTestResult").Visibility = Visibility.Collapsed;
-            var tracePanel = Find<Expander>("TracePanel");
-            tracePanel.Visibility = technician ? Visibility.Visible : Visibility.Collapsed;
-            tracePanel.IsEnabled = technician;
+            Place("Overview", technician ? "DiagnosticsHost" : "StaffHost");
+            Find<Expander>("Timeline").IsExpanded = false;
             trace = null;
             Find<DataGrid>("TraceSteps").ItemsSource = null;
             Find<StackPanel>("TraceResults").Visibility = Visibility.Collapsed;
@@ -226,14 +241,16 @@ namespace Printenician
             Window.Width = technician ? 740 : 600;
             var show = technician ? Visibility.Visible : Visibility.Collapsed;
             Button("ChangePrintLog").Visibility = show;
-            var workbench = Find<StackPanel>("Workbench");
-            var comparePanel = Find<Expander>("Comparison");
-            workbench.IsEnabled = comparePanel.IsEnabled = technician;
-            Find<StackPanel>("CompareBody").IsEnabled = technician;
-            var staff = Find<StackPanel>("StaffDiagnostics");
-            staff.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
+            Window.SizeToContent = technician ? SizeToContent.Manual : SizeToContent.Height;
+            if (technician) Window.Height = Math.Min(720, Window.MaxHeight);
+            var tabs = Find<TabControl>("TechTabs");
+            tabs.Visibility = Find<DockPanel>("TechnicianContext").Visibility = show;
+            tabs.IsEnabled = Find<StackPanel>("CompareBody").IsEnabled = technician;
+            foreach (TabItem tab in tabs.Items) tab.IsEnabled = technician;
+            tabs.SelectedIndex = 0;
+            var staff = Find<ScrollViewer>("StaffScreen");
+            Find<StackPanel>("StaffDiagnostics").Visibility = staff.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             staff.IsEnabled = !technician;
-            workbench.Visibility = comparePanel.Visibility = show;
             var hint = Find<TextBlock>("StaffHint");
             hint.Visibility = technician ? Visibility.Collapsed : Visibility.Visible;
             if (elevated) hint.Text = "Preview uses your elevated account. Test pages print normally. Restart printing is simulated.";
