@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path (Split-Path $PSScriptRoot) 'desktop/CaseComparison.cs'
 $testApi = @'
 public static class CompareFixture {
-    public static void Export(string left, string before, string right, string after, string to) {
-        PrintRx.CaseComparison.Compare(new PrintRx.SavedCase(left), before, new PrintRx.SavedCase(right), after).Export(to);
+    public static void Export(string left, string before, string right, string after, string to, bool replace) {
+        PrintRx.CaseComparison.Compare(new PrintRx.SavedCase(left), before, new PrintRx.SavedCase(right), after).Export(to, replace);
     }
     public static string[] Captures(string path) { return new PrintRx.SavedCase(path).Captures; }
     public static PrintRx.ComparisonRow[] Run(string left, string before, string right, string after) {
@@ -55,7 +55,13 @@ try {
     Expect (($rows | Where-Object Field -eq 'Spooler state').Result -eq 'Same' -and $rows[0].Result -eq 'Changed') 'Changes precede unchanged fields'
     Expect (($rows | Where-Object Field -eq 'Port monitor').Result -eq 'Incomplete') 'Missing historical probes do not imply a match'
     $dest = Join-Path $dir 'comparison.json'
-    foreach ($attempt in 1,2) { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$dest) }
+    foreach ($attempt in 1,2) { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$dest,$true) }
+    # Command-line exports pass replace: false. A mistyped --out must never destroy an earlier report.
+    $hash = (Get-FileHash $dest).Hash
+    $refused = $false
+    try { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$dest,$false) }
+    catch { $refused = $_.Exception.GetBaseException().Message -like '*already exists*' }
+    Expect ($refused -and (Get-FileHash $dest).Hash -eq $hash -and !(Get-ChildItem $dir -Filter 'comparison.json.*.tmp')) 'Export without replace keeps an existing file and leaves no temporary file'
     $report = Get-Content $dest -Raw | ConvertFrom-Json
     Expect ($report.Baseline.CaseId -eq 'baseline-A' -and $report.PostIncident.Capture -eq $names[-1]) 'Export identifies both comparison selections'
     Expect (([datetimeoffset]$report.Baseline.CapturedUtc) -eq [datetimeoffset]'2026-12-14T12:00:00Z' -and $report.Rows.Count -eq $rows.Count) 'Export contains capture times and all displayed rows'
@@ -63,7 +69,7 @@ try {
     foreach ($protected in $baseline,$zip,(Join-Path $a '001-healthy.json')) {
         $hash = (Get-FileHash $protected).Hash
         $blocked = $false
-        try { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$protected) }
+        try { [CompareFixture]::Export($baseline,'001-healthy.json',$zip,$names[-1],$protected,$true) }
         catch { $blocked = $_.Exception.GetBaseException().Message -like '*source evidence*' }
         Expect ($blocked -and (Get-FileHash $protected).Hash -eq $hash) 'Comparison export preserves original inputs'
     }

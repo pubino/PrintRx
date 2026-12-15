@@ -114,18 +114,40 @@ namespace PrintRx
 
     internal static class ReportFile
     {
-        internal static void Save<T>(string destination, T data)
+        // The command line and console have no overwrite prompt, so they pass replace: false and an
+        // existing report, trace or case file is never lost to a mistyped path. The GUI save dialog
+        // has already asked the user, so it passes replace: true.
+        internal static void Save<T>(string destination, T data, bool replace)
         {
-            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
+            Write(destination, replace, temp => {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                 using (var json = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
                     new DataContractJsonSerializer(typeof(T)).WriteObject(json, data);
-                if (File.Exists(destination)) File.Replace(temp, destination, null);
-                else File.Move(temp, destination);
+            });
+        }
+
+        internal static void Write(string destination, bool replace, Action<string> create)
+        {
+            if (!replace) RequireNew(destination);
+            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                create(temp);
+                if (replace && File.Exists(destination)) File.Replace(temp, destination, null);
+                else
+                {
+                    // File.Move never replaces, so a file created meanwhile still survives.
+                    try { File.Move(temp, destination); }
+                    catch (IOException) { RequireNew(destination); throw; }
+                }
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+        internal static void RequireNew(string destination)
+        {
+            if (File.Exists(destination) || Directory.Exists(destination))
+                throw new IOException(destination + " already exists. Choose a new file name.");
         }
 
     }
@@ -181,12 +203,12 @@ namespace PrintRx
             PostIncident = incident;
         }
 
-        internal void Export(string destination)
+        internal void Export(string destination, bool replace)
         {
             destination = Path.GetFullPath(destination);
             if (Baseline.Source.IsEvidenceFile(destination) || PostIncident.Source.IsEvidenceFile(destination))
                 throw new IOException("Choose a filename outside the source evidence.");
-            ReportFile.Save(destination, this);
+            ReportFile.Save(destination, this, replace);
         }
 
         static readonly string[,] Fields = {

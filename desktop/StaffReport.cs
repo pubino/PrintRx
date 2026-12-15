@@ -68,8 +68,11 @@ namespace PrintRx
                     foreach (var q in queues)
                     using (q)
                     {
-                        var reading = new PrinterReading { QueueKey = PrinterReading.Key(q.Name) };
-                        var printer = new StaffPrinter { Name = q.Name, Reading = reading };
+                        // FullName addresses a network connection as \\server\printer, matching the
+                        // name a test page needs and the key used in technician case files.
+                        string name = string.IsNullOrEmpty(q.FullName) ? q.Name : q.FullName;
+                        var reading = new PrinterReading { QueueKey = PrinterReading.Key(name) };
+                        var printer = new StaffPrinter { Name = name, Reading = reading };
                         result.Printers.Add(printer);
                         try
                         {
@@ -84,6 +87,21 @@ namespace PrintRx
             catch (Exception ex) { result.State = StaffReport.Failure(ex); }
             using (var stream = Console.OpenStandardOutput())
                 new DataContractJsonSerializer(typeof(QueueInventory)).WriteObject(stream, result);
+        }
+
+        // Local queues registered for the whole PC. Per-user network connections are not listed here.
+        internal static string[] Registered()
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Print\Printers"))
+                return key == null ? new string[0] : key.GetSubKeyNames();
+        }
+
+        // One sorted list of every queue a technician can select, from the registry and the print system.
+        internal static string[] Merge(IEnumerable<string> registered, IEnumerable<string> inventory)
+        {
+            var names = registered.Concat(inventory).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            Array.Sort(names, StringComparer.CurrentCultureIgnoreCase);
+            return names;
         }
 
         internal static QueueInventory Read()
@@ -152,6 +170,6 @@ namespace PrintRx
             VisibleQueueCount = inventory.State == "OK" ? (int?)Queues.Length : null;
         }
 
-        internal void Export(string path) { ReportFile.Save(path, this); }
+        internal void Export(string path, bool replace) { ReportFile.Save(path, this, replace); }
     }
 }

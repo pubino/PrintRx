@@ -41,19 +41,12 @@ namespace PrintRx
             return File.ReadAllText(Path.Combine(DirectoryPath, stem + ".txt")).TrimEnd();
         }
 
-        internal void Export(string path)
+        internal void Export(string path, bool replace)
         {
             string destination = Path.GetFullPath(path);
             if (destination.StartsWith(DirectoryPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Choose a location outside the case folder.");
-            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                ZipFile.CreateFromDirectory(DirectoryPath, temp);
-                if (File.Exists(destination)) File.Replace(temp, destination, null);
-                else File.Move(temp, destination);
-            }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            ReportFile.Write(destination, replace, temp => ZipFile.CreateFromDirectory(DirectoryPath, temp));
         }
     }
 

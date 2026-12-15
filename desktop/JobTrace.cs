@@ -123,7 +123,7 @@ namespace PrintRx
             }
         }
 
-        internal void Export(string path) { ReportFile.Save(path, this); }
+        internal void Export(string path, bool replace) { ReportFile.Save(path, this, replace); }
 
         static string Encode(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? "")); }
 
@@ -140,6 +140,12 @@ namespace PrintRx
 
         internal static void RunWorker(string printer, string output, Action<TraceStep> publish)
         {
+            RunWorker(printer, output, publish, 60000);
+        }
+
+        // A blocked driver call ends the observation at the limit. The submitted page may still print.
+        internal static void RunWorker(string printer, string output, Action<TraceStep> publish, int limitMilliseconds)
+        {
             var start = new ProcessStartInfo(typeof(TestPage).Assembly.Location, "--test-page") {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
             };
@@ -147,7 +153,7 @@ namespace PrintRx
             {
                 var observations = ReadSteps(process.StandardOutput, publish);
                 using (var input = process.StandardInput) { input.WriteLine(Encode(printer)); input.WriteLine(Encode(output)); }
-                bool exited = process.WaitForExit(60000);
+                bool exited = process.WaitForExit(limitMilliseconds);
                 if (!exited) { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
                 observations.GetAwaiter().GetResult();
                 if (!exited || process.ExitCode != 0)
