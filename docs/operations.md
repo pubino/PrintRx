@@ -1,5 +1,17 @@
 # Pilot setup and removal
 
+## Advanced
+
+In the v0.2.6 QA build, open **Technician** mode and expand **Advanced** at the bottom of the window, below **Compare saved cases**. Its five actions apply to the local PC.
+
+| Action | When to use it |
+| --- | --- |
+| **Set up staff restart…** | Give a staff member permission to restart printing on this PC. Enter the SID from `whoami /user` in their normal Windows session, review the grant, and confirm. [Setup and verification](#enable-the-staff-restart-button) |
+| **Remove staff restart…** | End delegated access on this PC. Review and confirm removal of the restart task. |
+| **Save native checks…** | While printing is stalled, save a `.txt` report for IT. It captures the spooler state, process ID and startup setting, RPC service status, USB print monitor registration, and PrintService Admin log information. It works when PowerShell scripts are blocked. |
+| **Device Manager** | If a USB printer disappears, check whether Windows still lists the device and record any status or problem code shown in its properties. |
+| **Event Viewer** | At the time of the failure, check **Applications and Services Logs → Microsoft → Windows → PrintService → Admin** and **Windows Logs → System**. Include relevant event IDs and timestamps in the ticket. |
+
 ## Enable the staff restart button
 
 1. On the target PC, run `whoami /user` in the **staff member’s normal session**. Copy the SID.
