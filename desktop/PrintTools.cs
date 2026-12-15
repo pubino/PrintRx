@@ -19,6 +19,7 @@ namespace PrintRx
 
         static readonly Tool[] Tools = {
             new Tool("printer_status", "Read this PC's spooler, print history, and printer status. Queue keys identify printers without sending queue names.", true),
+            new Tool("export_staff_report", "Ask the user to save a fresh, redacted printer status JSON report for IT on this PC. The file stays local.", false),
             new Tool("send_test_page", "Ask the user on this PC to confirm one page for the queue key from printer_status. Return observed stages and next checks. Check the physical output with the user.", false, "queue_key"),
             new Tool("restart_printing", "Request the staff restart previously delegated by IT. Windows asks the user before interrupting printing for the entire PC.", false),
             new Tool("compare_cases", "Ask the user to choose a baseline and incident on this PC. Compare their latest numbered captures and return the evidence to chat.", true),
@@ -53,15 +54,21 @@ namespace PrintRx
             switch (name)
             {
                 case "printer_status":
-                    var report = StaffReport.ReadSystem(Program.IsAdministrator() ? "Technician" : "Staff");
-                    report.SetInventory(QueueInventory.ReadForRequest(prompts));
-                    return new { report.CapturedUtc, report.Mode, report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus,
+                    var report = StaffReport.Observe(Program.IsAdministrator() ? "Technician" : "Staff", prompts);
+                    return new { report.CapturedUtc, report.InventoryUtc, report.Mode, report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus,
                         report.VisibleQueueCount, Queues = report.Queues.Select(q => new { q.QueueKey, q.Status, q.QueuedJobs, q.Driver, q.Port }).ToArray() };
+                case "export_staff_report":
+                    string destination = prompts.SaveFile("Save a new report for IT", "PrintRx-status.json", "Printer status (*.json)|*.json");
+                    return SaveStaffReport(destination, prompts);
                 case "send_test_page": return Test((string)args["queue_key"], prompts);
                 case "restart_printing":
                     if (Program.IsAdministrator()) throw new InvalidDataException("Use Restart printing in Technician Diagnostics to capture evidence before restarting.");
                     prompts.Confirm("Restart printing for every printer on this PC? Waiting jobs may resume.");
-                    return new { observation = Desktop.RestartAsStaff(prompts.Token) };
+                    var before = StaffReport.Observe("Staff", prompts);
+                    prompts.ThrowIfStopped();
+                    string outcome = Desktop.RestartAsStaff(prompts.Token);
+                    var after = StaffReport.Observe("Staff", prompts);
+                    return new { observation = outcome, verification = after.Recovery(before) };
                 case "compare_cases":
                     var baseline = PickCase(prompts, "Choose the baseline to share with ChatGPT");
                     var incident = PickCase(prompts, "Choose the incident to share with ChatGPT");
@@ -77,6 +84,18 @@ namespace PrintRx
                     return new { prepared = kind, next = "Choose the printer and start the capture in the Technician window." };
                 default: throw new InvalidDataException("Unknown tool.");
             }
+        }
+
+        // Only the native picker supplies a destination. Never return a local path to chat.
+        internal static object SaveStaffReport(string destination, ChatPrompts prompts)
+        {
+            if (!destination.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Choose a new JSON file.");
+            if (File.Exists(destination)) throw new InvalidDataException("Choose a new name to keep the existing report.");
+            var saved = StaffReport.Observe(Program.IsAdministrator() ? "Staff preview (elevated account)" : "Staff", prompts);
+            prompts.ThrowIfStopped();
+            saved.Export(destination, false);
+            return new { saved = true, saved.CapturedUtc, saved.QueueInventoryStatus, saved.VisibleQueueCount };
         }
 
         static SavedCase PickCase(ChatPrompts prompts, string title)

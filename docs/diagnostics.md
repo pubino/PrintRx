@@ -4,6 +4,10 @@
 
 Open PrintRx under the affected account. Printers load automatically. Select the affected printer, or use **Refresh status** to check again. Choose **Send test page** to print one page and record the result. **Save report for IT…** includes the latest test evidence and your answer under `TestPage` when a test has run. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
 
+**Last successful printer refresh** shows local time for the latest successful inventory in this mode. A failed refresh keeps that time visible and shows the failure. The JSON field `InventoryUtc` records successful completion in UTC. `CapturedUtc` marks the start of the system check.
+
+**Restart check** compares the spooler and total waiting jobs across visible queues immediately before and after a restart attempt. A lower count can mean jobs left the queue. Confirm physical output before resending. If queues changed, counts are unknown or the service is still starting, select **Refresh status** and inspect the affected queue.
+
 **Disabled** on the Operational log means Windows was not recording that channel at capture time. **Running** means the spooler service was active. Check the printer itself for the page. **Access denied**, **Unavailable**, **Timed out** and null job counts indicate a missing observation. A reported count of zero is a successful measurement. Staff preview uses the elevated account for reads. Run normally as the affected staff member to see their actual queues and permissions.
 
 ## Trace a test page

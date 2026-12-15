@@ -15,7 +15,8 @@ Install the local plugin on the PC connected to the affected printer. Use a Wind
 | --- | --- |
 | “Why does my printer appear offline?” | Reads spooler state, job-history setting, queue flags, queued job count, driver and port. Chat can explain missing readings and suggest the next check. |
 | “Send one test page to the USB queue.” | Windows shows the actual printer name for confirmation. For Microsoft Print to PDF, choose the output file. Chat receives stage observations. Tell it whether a page came out. |
-| “Restart printing on this PC.” | Requests confirmation and runs the existing IT-delegated staff task. If access is unavailable, share the status with IT. An elevated technician uses **Diagnostics → Restart printing** to capture evidence first. |
+| “Save a printer status report for IT.” | Choose a new local JSON file in Windows. `export_staff_report` takes fresh readings and saves the staff report. Chat receives confirmation, the capture time, inventory status and queue count. Share the file with IT separately. |
+| “Restart printing on this PC.” | Requests confirmation and runs the existing IT-delegated staff task, then compares spooler state and waiting jobs with the pre-restart readings. If access is unavailable, share the status with IT. An elevated technician uses **Diagnostics → Restart printing** to capture evidence first. |
 | “Start a healthy baseline” or “Start an incident capture.” | Opens the protected PrintRx app through Windows elevation. Review the printer, paper, and onset in **Diagnostics** and click the capture button. IT must first place the signed EXE at `%ProgramFiles%\PrintRx\PrintRx.exe`. |
 | “Compare my working baseline with the incident.” | Choose the baseline ZIP or case.json, then the incident. Chat receives the comparison of the latest numbered capture on each side. Use the **Compare cases** tab to choose different captures. |
 

@@ -27,9 +27,14 @@ namespace PrintRx
         // Use the same identifiers as technician case files.
         internal static string Key(string value)
         {
+            return string.IsNullOrEmpty(value) ? null : FullKey(value).Substring(0, 20);
+        }
+
+        internal static string FullKey(string value)
+        {
             if (string.IsNullOrEmpty(value)) return null;
             using (var sha = SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value.ToUpperInvariant()))).Replace("-", "").Substring(0, 20);
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value.ToUpperInvariant()))).Replace("-", "");
         }
 
         internal static string PortLabel(string port)
@@ -54,6 +59,15 @@ namespace PrintRx
         [DataMember] internal string State;
         [DataMember] internal List<StaffPrinter> Printers = new List<StaffPrinter>();
 
+        // Keep the Windows connection address through discovery, selection and submission.
+        internal PrinterReading AddQueue(string shortName, string fullName)
+        {
+            string name = string.IsNullOrEmpty(fullName) ? shortName : fullName;
+            var reading = new PrinterReading { QueueKey = PrinterReading.Key(name) };
+            Printers.Add(new StaffPrinter { Name = name, Reading = reading });
+            return reading;
+        }
+
         // Called in a short-lived process with the caller's token. A stalled print provider
         // must not block the window or prevent exporting the independent spooler observation.
         internal static void WriteWorkerResult()
@@ -68,12 +82,7 @@ namespace PrintRx
                     foreach (var q in queues)
                     using (q)
                     {
-                        // FullName addresses a network connection as \\server\printer, matching the
-                        // name a test page needs and the key used in technician case files.
-                        string name = string.IsNullOrEmpty(q.FullName) ? q.Name : q.FullName;
-                        var reading = new PrinterReading { QueueKey = PrinterReading.Key(name) };
-                        var printer = new StaffPrinter { Name = name, Reading = reading };
-                        result.Printers.Add(printer);
+                        var reading = result.AddQueue(q.Name, q.FullName);
                         try
                         {
                             reading.Status = q.QueueStatus == PrintQueueStatus.None ? "No flags reported" : q.QueueStatus.ToString();
@@ -139,6 +148,7 @@ namespace PrintRx
     internal sealed class StaffReport
     {
         [DataMember] internal string CapturedUtc, Version, Mode, PrintSpooler, OperationalLog, QueueInventoryStatus, SelectedQueueKey;
+        [DataMember(EmitDefaultValue = false)] internal string InventoryUtc;
         [DataMember] internal int? VisibleQueueCount;
         [DataMember] internal PrinterReading[] Queues;
         [DataMember(EmitDefaultValue = false)] internal JobTrace TestPage;
@@ -171,9 +181,35 @@ namespace PrintRx
         internal void SetInventory(QueueInventory inventory)
         {
             QueueInventoryStatus = inventory.State;
+            InventoryUtc = inventory.State == "OK" ? DateTime.UtcNow.ToString("o") : null;
             Picker = inventory.Printers.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             Queues = Picker.Select(p => p.Reading).ToArray();
             VisibleQueueCount = inventory.State == "OK" ? (int?)Queues.Length : null;
+        }
+
+        internal static StaffReport Observe(string mode, ChatPrompts request = null)
+        {
+            var result = ReadSystem(mode);
+            result.SetInventory(QueueInventory.ReadForRequest(request));
+            return result;
+        }
+
+        string Waiting()
+        {
+            if (QueueInventoryStatus != "OK" || Queues.Any(q => !q.QueuedJobs.HasValue)) return "unknown";
+            return Queues.Sum(q => (long)q.QueuedJobs.Value).ToString();
+        }
+
+        internal string Recovery(StaffReport before)
+        {
+            bool comparable = before.QueueInventoryStatus == "OK" && QueueInventoryStatus == "OK" &&
+                new HashSet<string>(before.Queues.Select(q => q.QueueKey)).SetEquals(Queues.Select(q => q.QueueKey));
+            string prior = before.Waiting(), current = Waiting();
+            return "Print Spooler: " + before.PrintSpooler + " → " + PrintSpooler +
+                ". Waiting jobs: " + prior + " → " + current + ". " +
+                (!comparable ? "Visible printers changed or lookup failed. Check the queues again." :
+                 current == "unknown" || prior == "unknown" ? "Some job counts were unavailable." :
+                 "Check the physical output before resending.");
         }
 
         internal void Export(string path, bool replace) { ReportFile.Save(path, this, replace); }
