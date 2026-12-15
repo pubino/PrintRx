@@ -16,6 +16,28 @@ You can also download the executable and SHA-256 checksum from the [release page
 
 Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its six runtime scripts carry timestamped **Princeton University** signatures. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
 
+### Install with WinGet
+
+The public catalog listing is pending. Until `winget show --id pubino.PrintRx --exact --source winget` finds PrintRx, use the direct download above. Once listed, run this in a regular terminal on a PC where IT permits WinGet.
+
+```powershell
+winget install --id pubino.PrintRx --exact --source winget --scope user
+```
+
+Open a new terminal and run `printrx`. For this copy, use [WinGet for updates and removal](docs/operations.md#winget). Restart permission still requires IT setup.
+
+### Open Technician mode
+
+For a portable copy, verify **Properties → Digital Signatures → Princeton University → Details** and confirm Windows reports a valid signature. Right-click **PrintRx.exe → Run as administrator**, or run the following in PowerShell from the folder containing that verified file.
+
+```powershell
+Start-Process -FilePath .\PrintRx.exe -Verb RunAs
+```
+
+Approve the Windows prompt with administrator credentials. Check the publisher before approving. If the publisher is missing or unexpected, cancel. [Find a WinGet copy or launch the elevated console](docs/operations.md#open-a-portable-copy-as-a-technician).
+
+The **Staff** button inside PrintRx requests elevation only through an IT-controlled copy at `C:\Program Files\PrintRx\PrintRx.exe`. A portable installation alone does not enable that switch.
+
 ## ChatGPT Desktop plugin
 
 Download **PrintRx-plugin.zip** from the same release to check printer status, save a local report for IT, send a test page, request a delegated restart, prepare a technician capture, or compare saved cases from a local Windows chat. [Install the plugin and try example requests](docs/desktop-plugin.md)
@@ -30,7 +52,7 @@ Download **PrintRx-plugin.zip** from the same release to check printer status, s
 
 Select **Open printers** to inspect the queue in Windows. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If restart is unavailable, select **Copy my SID** in **Diagnostics** and paste it into your IT ticket. IT can use this Windows account identifier to [grant restart access](docs/operations.md#enable-the-staff-restart-button) on this PC.
 
-**IT** Install a verified copy at `C:\Program Files\PrintRx\PrintRx.exe`. Select **Staff** in the header to request Technician mode through Windows. PrintRx elevates only that installed copy, never a copy in a user-writable folder such as Downloads or your profile. You can also launch it with **Run as administrator**. Technician mode opens on **Diagnostics**. Choose the printer above the tabs. For a healthy baseline, leave **Fault first noticed** at **None**. For an incident, choose an onset or explicitly select **Unknown**.
+**IT** [Open Technician mode](#open-technician-mode). Choose the printer above the tabs. For a healthy baseline, leave **Fault first noticed** at **None**. For an incident, choose an onset or explicitly select **Unknown**.
 
 | Goal | What to do |
 | --- | --- |
@@ -51,3 +73,7 @@ Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diag
 - [Interpret findings and select the next test](docs/diagnostics.md)
 - [Run the interactive console or automate status reports, test pages, log changes and comparisons](docs/interface-parity.md)
 - [Build and test from source](docs/development.md)
+
+## License
+
+[MIT](LICENSE) © 2026 The Trustees of Princeton University.

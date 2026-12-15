@@ -8,7 +8,7 @@ Start-Process .\PrintRx.exe -ArgumentList '--console staff' -NoNewWindow -Wait
 
 The desktop **Updates** tab is available to both roles. The console and plugin never initiate automatic checks or downloads.
 
-Technicians can open **Advanced → Console** in the GUI or use `--console technician` from an administrator-controlled installation. **M** switches roles. Staff switching to Technician receive a Windows elevation prompt when required. In elevated Staff preview, test pages print normally and restart requests are simulated.
+Technicians can open **Advanced → Console** in the GUI or [start the portable console as administrator](operations.md#open-a-portable-copy-as-a-technician). **M** switches roles. Requesting elevation from an existing Staff session requires an IT-controlled installation in Program Files. In elevated Staff preview, test pages print normally and restart requests are simulated.
 
 | Task | GUI | Interactive console |
 | --- | --- | --- |

@@ -1,5 +1,32 @@
 # Pilot setup and removal
 
+## Open a portable copy as a technician
+
+1. Locate the executable. The README download command saves it at `%LOCALAPPDATA%\PrintRx.exe`. For WinGet, open a fresh PowerShell window as the installing user and run `Get-Command printrx.exe -CommandType Application -All | Select-Object Source`. If the result is a link, inspect its target with `(Get-Item -LiteralPath (Get-Command printrx.exe -CommandType Application).Source).Target`. Check the intended copy if there are several.
+2. In File Explorer, open **Properties → Digital Signatures** on the actual executable. Select **Princeton University → Details** and confirm the signature is valid. Prefer a verified IT-controlled copy for routine elevation.
+3. Right-click **PrintRx.exe → Run as administrator**. Alternatively, open PowerShell in that folder and choose one command below. Confirm the expected publisher and file in the Windows elevation prompt before entering administrator credentials.
+
+```powershell
+# Technician GUI
+Start-Process -FilePath .\PrintRx.exe -Verb RunAs
+
+# Interactive Technician console
+Start-Process -FilePath .\PrintRx.exe -ArgumentList '--console technician' -Verb RunAs
+```
+
+Direct launch opens a separate process. Save work in any existing Staff window first. Switching from **Staff** in the GUI or **M** in the unelevated console requires the protected installation at `C:\Program Files\PrintRx\PrintRx.exe`. Running PrintRx as administrator does not grant ongoing restart access to staff.
+
+## WinGet
+
+After the WinGet listing is available, use the [per-user install command](../README.md#install-with-winget). Close PrintRx before updating or uninstalling. WinGet tracks the version it installed, so decline automatic checks in PrintRx or turn them off under **Updates** for this Windows account. This preference also applies to other standalone copies for that account.
+
+```powershell
+winget upgrade --id pubino.PrintRx --exact --source winget --scope user
+winget uninstall --id pubino.PrintRx --exact --scope user
+```
+
+The package covers the portable app. Manage the ChatGPT plugin, the IT installation and any delegated restart task separately.
+
 ## Updates
 
 Open **Updates** in Staff or Technician mode. Settings apply to the current Windows account. A technician using different administrator credentials has separate preferences.
