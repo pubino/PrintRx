@@ -86,6 +86,10 @@ jobs:
           if ($env:RELEASE_TAG -ne 'v0.1.0') {
               & .\scripts\Test-ReleaseSignature.ps1 -Executable $p
               $version = [Reflection.AssemblyName]::GetAssemblyName($p).Version.ToString(3)
+              if ([version]$version -ge [version]'0.4.0') {
+                  $updater = [Reflection.Assembly]::LoadFrom($p).GetType('PrintRx.Updates')
+                  $updater.GetMethod('Verify',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@([string]$p,[version]"$version.0"))
+              }
               if (('v' + $version) -ne $env:RELEASE_TAG) { throw 'Assembly version and release tag differ' }
           }
           if (!$legacy) {

@@ -54,7 +54,7 @@ namespace PrintRx
             {
                 case "printer_status":
                     var report = StaffReport.ReadSystem(Program.IsAdministrator() ? "Technician" : "Staff");
-                    report.SetInventory(QueueInventory.Read());
+                    report.SetInventory(QueueInventory.ReadForRequest(prompts));
                     return new { report.CapturedUtc, report.Mode, report.PrintSpooler, report.OperationalLog, report.QueueInventoryStatus,
                         report.VisibleQueueCount, Queues = report.Queues.Select(q => new { q.QueueKey, q.Status, q.QueuedJobs, q.Driver, q.Port }).ToArray() };
                 case "send_test_page": return Test((string)args["queue_key"], prompts);
@@ -68,12 +68,11 @@ namespace PrintRx
                     var diff = CaseComparison.Compare(baseline, baseline.Captures.Last(), incident, incident.Captures.Last());
                     return new { baseline = baseline.Captures.Last(), incident = incident.Captures.Last(), diff.CaptureTimes, diff.Rows };
                 case "start_capture":
-                    string installed = Program.InstalledPath;
-                    if (!File.Exists(installed) || !Program.IsAdminControlled(installed))
-                        throw new InvalidDataException(@"Ask IT to install the signed app at C:\Program Files\PrintRx\PrintRx.exe for technician captures.");
+                    Program.ElevationTarget();
                     string kind = (string)args["kind"];
                     prompts.Confirm("Open PrintRx as a technician to prepare a " + kind + " capture?");
-                    using (Process.Start(new ProcessStartInfo(installed, "--prepare-" + kind) {
+                    prompts.ThrowIfStopped();
+                    using (Process.Start(new ProcessStartInfo(Program.ElevationTarget(), "--prepare-" + kind) {
                         WorkingDirectory = Environment.SystemDirectory, UseShellExecute = true, Verb = "runas" })) { }
                     return new { prepared = kind, next = "Choose the printer and start the capture in the Technician window." };
                 default: throw new InvalidDataException("Unknown tool.");
@@ -87,16 +86,15 @@ namespace PrintRx
 
         static object Test(string key, ChatPrompts prompts)
         {
-            var printer = QueueInventory.Read().Printers.FirstOrDefault(p => p.Reading.QueueKey == key);
+            var printer = QueueInventory.ReadForRequest(prompts).Printers.FirstOrDefault(p => p.Reading.QueueKey == key);
             if (printer == null) throw new InvalidDataException("Queue unavailable. Refresh printer_status and choose a current queue key.");
             prompts.Confirm("Send one test page to " + printer.Name + " and return the observations to this chat?");
             string pdf = null;
             if (string.Equals(printer.Reading.Driver, "Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase))
                 pdf = prompts.SaveFile("Save the PrintRx test page", "PrintRx-test.pdf", "PDF|*.pdf");
             var trace = new JobTrace(printer.Name, Program.IsAdministrator() ? "Technician" : "Staff") { DriverBeforeTest = printer.Reading.Driver };
-            // Leave time to answer the host before its own timeout. A late page can still print.
-            int limit = (int)Math.Max(3000, prompts.Remaining.TotalMilliseconds - 2000);
-            JobTrace.RunWorker(printer.Name, pdf, trace.Record, limit);
+            prompts.ThrowIfStopped();
+            JobTrace.RunWorker(printer.Name, pdf, trace.Record, prompts.Token);
             return new { trace.QueueKey, trace.DriverBeforeTest, finding = trace.Finding(), nextChecks = trace.NextChecks(),
                 stages = trace.Pipeline(), trace.PhysicalResult };
         }

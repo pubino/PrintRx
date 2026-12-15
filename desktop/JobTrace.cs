@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace PrintRx
 {
@@ -140,20 +141,31 @@ namespace PrintRx
 
         internal static void RunWorker(string printer, string output, Action<TraceStep> publish)
         {
-            RunWorker(printer, output, publish, 60000);
+            RunWorker(printer, output, publish, CancellationToken.None);
+        }
+
+        internal static void StopWorker(Process worker)
+        {
+            try { if (!worker.HasExited) worker.Kill(); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
         }
 
         // A blocked driver call ends the observation at the limit. The submitted page may still print.
-        internal static void RunWorker(string printer, string output, Action<TraceStep> publish, int limitMilliseconds)
+        internal static void RunWorker(string printer, string output, Action<TraceStep> publish, CancellationToken stop)
         {
+            stop.ThrowIfCancellationRequested();
             var start = new ProcessStartInfo(typeof(TestPage).Assembly.Location, "--test-page") {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
             };
             using (var process = Process.Start(start))
+            using (stop.Register(() => StopWorker(process)))
             {
+                stop.ThrowIfCancellationRequested();
                 var observations = ReadSteps(process.StandardOutput, publish);
                 using (var input = process.StandardInput) { input.WriteLine(Encode(printer)); input.WriteLine(Encode(output)); }
-                bool exited = process.WaitForExit(limitMilliseconds);
+                bool exited = process.WaitForExit(60000);
+                stop.ThrowIfCancellationRequested();
                 if (!exited) { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
                 observations.GetAwaiter().GetResult();
                 if (!exited || process.ExitCode != 0)

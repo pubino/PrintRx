@@ -165,7 +165,7 @@ class PluginTests(unittest.TestCase):
         )
 
     def test_status(self):
-        """A regular read returns parseable evidence without exposing local queue names."""
+        """A one-shot client closes stdin before the bounded, redacted status response arrives."""
         _, result = self.call_server(self.req(2, "tools/call", {"name": "printer_status"}))
         self.assertFalse(result["result"]["isError"])
         status = json.loads(result["result"]["content"][0]["text"])
