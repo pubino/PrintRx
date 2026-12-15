@@ -53,12 +53,12 @@ foreach ($admin in $false,$true) {
         Check ($settings.IsVisible -and $settings.ActualHeight -ge 32) 'Usable settings action'
         Check ($window.FindName('Healthy').IsVisible -eq $admin) 'Role-specific capture visibility'
         Check ($window.FindName('Comparison').IsVisible -eq $admin) 'Saved comparison is available in technician mode'
-        # Moving Advanced outside Workbench must preserve role restrictions and make it the final section.
+        # Staff should have one screen. Technician navigation must open on Diagnostics.
+        $tabs = $window.FindName('TechTabs')
         $advancedPanel = $window.FindName('AdvancedPanel')
-        $comparison = $window.FindName('Comparison')
-        Check ($advancedPanel.Header -ceq 'Advanced' -and @($advancedPanel.Parent.Children)[-1] -eq $advancedPanel) 'Advanced is the final section'
+        Check (($tabs.Items.Header -join '|') -ceq 'Diagnostics|Drivers|Compare cases|Advanced') 'Four technician tabs in task order'
+        Check ($tabs.IsVisible -eq $admin -and $tabs.SelectedIndex -eq 0) 'Navigation appears only for technicians and starts on Diagnostics'
         Check ($advancedPanel.IsVisible -eq $admin -and $advancedPanel.IsEnabled -eq $admin) 'Advanced follows the active role'
-        Check ($advancedPanel.Style -eq $comparison.Style -and $window.FindName('DriverPanel').Style -eq $comparison.Style) 'Advanced and driver testing share the comparison header style'
         # Missing-queue incidents and privileged setup used to require leaving the GUI.
         Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 3) 'Case onset can be selected in technician mode'
         foreach ($action in 'SetupAccess','RemoveAccess','NativeSample','Devices','Events') {
@@ -88,11 +88,12 @@ foreach ($admin in $false,$true) {
             Check (!$window.FindName('ChangePrintLog').IsVisible -and !$window.FindName('ChangePrintLog').IsEnabled) 'Elevated staff preview cannot configure print history'
             Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
+            $window.UpdateLayout()
             Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
             Check (!$window.FindName('Followup').IsVisible) 'Follow-up actions require saved evidence'
             Check ($window.FindName('Queue').Items.Count -gt 0) 'Missing-printer capture option'
             # A missing or newly selected queue must never offer a stale driver mutation.
-            $window.FindName('DriverPanel').IsExpanded = $true
+            $tabs.SelectedItem = $window.FindName('DriverPanel')
             $queue = $window.FindName('Queue')
             $queue.ItemsSource = [string[]]@('Whole PC / missing printer','QA printer')
             $queue.SelectedIndex = 0
@@ -102,7 +103,15 @@ foreach ($admin in $false,$true) {
             $queue.SelectedIndex = 1
             $window.UpdateLayout()
             Check ($window.FindName('ReadDrivers').IsVisible -and $window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('RestoreDriver').IsVisible) 'Selecting a queue enables inspection before any mutation'
+            Check ($window.FindName('SendTest').IsVisible -and $window.FindName('SendTest').IsEnabled -and $queue.IsVisible) 'Drivers can test the selected queue in place'
             Save-View $window (Join-Path $root 'build\driver.png')
+            $tabs.SelectedItem = $advancedPanel
+            $window.UpdateLayout()
+            Check ($window.FindName('Advanced').IsVisible -and $window.FindName('SetupAccess').IsVisible) 'Advanced contains Console and staff access controls'
+            Save-View $window (Join-Path $root 'build\advanced.png')
+            $tabs.SelectedIndex = 0
+            $window.UpdateLayout()
+            Check ($queue.SelectedItem -eq 'QA printer' -and $window.FindName('SendTest').IsVisible) 'Diagnostics retains the queue selected on Drivers'
         }
     } finally { $window.Close() }
 }
@@ -226,6 +235,7 @@ try {
             $snapshot.GetType().GetMethod('SetInventory',$instanceFlags).Invoke($snapshot,@($data))
             $staffUi.GetType().GetMethod('ShowDiagnostics',$instanceFlags).Invoke($staffUi,(,[string]::Empty))
             $send=$staffWindow.FindName('StaffSendTest')
+            Check ($staffWindow.FindName('StaffExport').IsVisible -and $staffWindow.FindName('StaffExport').IsEnabled) "Staff can save a report without a test with $count printers"
             Check ($send.IsVisible -and $send.IsEnabled -eq ($count -eq 1) -and !$staffWindow.FindName('TracePanel').IsVisible) "Staff test availability with $count printers"
         }
         $staffWindow.FindName('StaffPrinter').SelectedIndex=1
@@ -259,7 +269,14 @@ try {
     }
     $window.FindName('Queue').SelectedIndex = 0
     Check (!$window.FindName('SendTest').IsEnabled) 'Whole PC selection cannot send a test job'
-    $window.FindName('TracePanel').IsExpanded = $true
+    # An open incident must survive navigation so later captures stay in the same case.
+    $caseField = [Printenician.Desktop].GetField('current',$instanceFlags)
+    $openCase = $caseField.GetValue($panelUi)
+    $openCase.GetType().GetField('Previous',$instanceFlags).SetValue($openCase,'001-incident')
+    [Printenician.Desktop].GetMethod('UpdateControls',$instanceFlags).Invoke($panelUi,@())
+    $tabs = $window.FindName('TechTabs')
+    $tabs.SelectedItem = $window.FindName('DriverPanel')
+    $window.UpdateLayout()
     # Use a nonexistent queue so the test never sends to the runner's default printer.
     $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null,'Synthetic driver B'))
     Wait-Panel { $testTask.IsCompleted }
@@ -274,6 +291,15 @@ try {
     $tips = $window.FindName('NextChecks')
     $guide = $window.FindName('TraceGuidance')
     Check ($guide.IsVisible -and $tips.Items.Count -eq 1 -and $tips.Items[0].Key -eq 'Printer driver' -and $tips.Items[0].Value -like '*Open printers*') 'Missing printer displays inline driver guidance'
+    # Switching pages must preserve the driver recorded at submission and actionable results.
+    $tabs.SelectedIndex = 0
+    $window.UpdateLayout()
+    Check ($caseField.GetValue($panelUi) -eq $openCase -and $window.FindName('Followup').IsVisible) 'Returning to Diagnostics keeps the active case and follow-up actions'
+    Check ($guide.IsVisible -and $window.FindName('TraceCaption').Text -like '*Synthetic driver B' -and !$window.FindName('Timeline').IsExpanded) 'Diagnosis is visible before opening the timeline'
+    $window.FindName('Timeline').IsExpanded = $true
+    $window.UpdateLayout()
+    Check ($window.FindName('TraceSteps').IsVisible -and $window.FindName('TracePipeline').IsVisible) 'Job timeline exposes the stage evidence'
+    $window.FindName('Timeline').IsExpanded = $false
     $guide.BringIntoView()
     $window.UpdateLayout()
     Save-View $window (Join-Path $root 'build\guidance.png')
@@ -312,9 +338,9 @@ try {
     Check (!$guide.IsVisible -and $tips.Items.Count -eq 0) 'Confirmed successful output removes stale advice'
     $window.FindName('TestOutcome').SelectedIndex = 3
     Check ($guide.IsVisible -and $tips.Items.Count -eq 1 -and $tips.Items[0].Value -like '*output tray*') 'Missing physical output after handoff gets a destination check'
-    $window.FindName('TracePanel').IsExpanded = $false
     $panel = $window.FindName('Comparison')
-    $panel.IsExpanded = $true
+    $tabs.SelectedItem = $panel
+    $window.UpdateLayout()
     $body = $window.FindName('CompareBody')
     Wait-Panel { $body.IsEnabled }
     $left = $window.FindName('BaselineCase'); $right = $window.FindName('IncidentCase')
@@ -329,6 +355,13 @@ try {
     Check ($window.FindName('CompareStatus').Text -like '*2026-12-14 12:34:56 UTC*') 'Report identifies the time of the selected captures'
     $window.UpdateLayout()
     Save-View $window (Join-Path $root 'build\comparison.png')
+    # An active comparison and its export should survive a visit to the driver trial.
+    $tabs.SelectedItem = $window.FindName('DriverPanel')
+    $window.UpdateLayout()
+    Check ($window.FindName('SaveTrace').IsVisible -and $window.FindName('TestOutcome').SelectedIndex -eq 3) 'Drivers retains the observed output and trace export'
+    $tabs.SelectedItem = $panel
+    $window.UpdateLayout()
+    Check ($grid.IsVisible -and $right.SelectedIndex -ge 0 -and $left.SelectedIndex -ge 0) 'Returning to Compare cases preserves both captures and their findings'
     Check $window.FindName('ExportComparison').IsEnabled 'Displayed results enable export'
     $window.FindName('ClearComparison').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
     Check ($left.SelectedIndex -eq -1 -and $right.SelectedIndex -eq -1 -and !$grid.IsVisible -and !$action.IsEnabled -and !$window.FindName('ExportComparison').IsEnabled) 'Clear resets both selections and discards the exportable results'

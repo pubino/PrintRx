@@ -8,7 +8,7 @@ Open Printenician under the affected account. Printers load automatically. Selec
 
 ## Trace a test page
 
-In Technician mode, select the affected printer and expand **Test page and job trace**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
+In Technician mode, select the affected printer and open **Diagnostics** or **Drivers**. Check the destination beside **Send test page**. Each click submits a new one-page document and tracks its assigned Windows job ID. For Microsoft Print to PDF, choose where to save the test file. To collect print processor and port events, enable **Print Job History** in Technician mode before the test.
 
 After the trace finishes, read **What to check** above the timeline. It shows a next step for each affected stage. If Windows reported port handoff but no page arrived, select **No page observed** under **Observed output** for a destination check.
 
@@ -30,7 +30,7 @@ To collect print history for an intermittent fault, select **Enable print log** 
 
 Start with the numbered `.txt` findings. Open the matching `.json` for probe results, UTC timestamps, and event record numbers. Use **Capture again** after changing one thing so the comparison has a clear interpretation.
 
-In Technician mode, expand **Compare saved cases**. Select a known-good baseline and a separate post-incident case from this account, or browse for a case’s **case.json** or exported ZIP. Each selector defaults to its highest-numbered capture. Choose the incident capture from the time of the fault to investigate a stall, or **after-restart** to inspect recovery. Then select **Compare captures**.
+In Technician mode, open **Compare cases**. Select a known-good baseline and a separate post-incident case from this account, or browse for a case’s **case.json** or exported ZIP. Each selector defaults to its highest-numbered capture. Choose the incident capture from the time of the fault to investigate a stall, or **after-restart** to inspect recovery. Then select **Compare captures**. Switching tabs keeps the displayed comparison. Use **Refresh case list** to pick up newly saved captures.
 
 Read the baseline and post-incident columns from left to right. Changed fields appear first. **Incomplete** means one or both captures lack a measurement, including a timed-out probe or an untested physical page. Check the queue keys when comparing replacements or renamed printers. Use the original case files for event records and USB device details.
 

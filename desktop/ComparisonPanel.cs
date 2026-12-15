@@ -48,9 +48,13 @@ namespace Printenician
                 left.Focus();
             };
             Find<Button>("ExportComparison").Click += delegate { Export(); };
-            var panel = Find<Expander>("Comparison");
-            panel.Visibility = Visibility.Visible;
-            panel.Expanded += async delegate { await Refresh(); };
+            var panel = Find<TabItem>("Comparison");
+            var tabs = Find<TabControl>("TechTabs");
+            tabs.SelectionChanged += async delegate(object sender, SelectionChangedEventArgs args) {
+                if (args.OriginalSource == tabs && panel.IsSelected && left.SelectedItem == null && right.SelectedItem == null)
+                    await Refresh();
+            };
+            Find<Button>("RefreshCases").Click += async delegate { await Refresh(); };
         }
 
         T Find<T>(string name) where T : FrameworkElement { return (T)window.FindName(name); }
