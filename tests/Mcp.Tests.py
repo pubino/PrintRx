@@ -39,7 +39,9 @@ class PluginTests(unittest.TestCase):
             packet.extend([self.req(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "qa", "version": "1"}}),
                            {"jsonrpc": "2.0", "method": "notifications/initialized"}])
         packet.extend(requests)
-        command = config["command"].replace("${PLUGIN_ROOT}", str(self.plugin))
+        # The desktop host accepts a bundled command only as a contained ./ path.
+        self.assertEqual(config["command"], "./PrintRx.exe")
+        command = str(self.plugin / config["command"])
         proc = subprocess.run([command, *config["args"]], cwd=self.plugin,
                               input="".join(json.dumps(p) + "\n" for p in packet), text=True, encoding="utf-8",
                               capture_output=True, timeout=35, check=True)

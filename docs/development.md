@@ -22,6 +22,8 @@ For a zero-write preview of the worker entry point, run `.\technician\DriverTria
 
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 
+The plugin host resolves a bundled executable from a contained relative command such as `./PrintRx.exe`. To smoke-test discovery, install the extracted marketplace in a Windows local host and call **printer_status**.
+
 The build also creates `build/PrintRx-plugin.zip`. The plugin tests use Python 3.9+ with its standard library and launch the MCP command from a fresh extraction.
 
 The executable and validation screenshots are written to `build/`. Run `build\PrintRx.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.

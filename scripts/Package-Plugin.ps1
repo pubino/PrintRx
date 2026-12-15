@@ -18,6 +18,6 @@ try {
         }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$exe,'plugins/printrx/PrintRx.exe')
     } finally { $zip.Dispose() }
-    if ([IO.File]::Exists($dest)) { [IO.File]::Replace($temp,$dest,$null) }
+    if ([IO.File]::Exists($dest)) { [IO.File]::Replace($temp,$dest,[Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temp,$dest) }
 } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }

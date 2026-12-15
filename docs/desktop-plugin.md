@@ -6,7 +6,7 @@ Install the local plugin on the PC connected to the affected printer. Use a Wind
 
 1. Download **PrintRx-plugin.zip** and **SHA256SUMS.txt** from the [PrintRx release](https://github.com/pubino/PrintRx/releases/latest). Compare the ZIP hash from `Get-FileHash .\PrintRx-plugin.zip` with the matching checksum.
 2. Extract the **entire** ZIP to a stable folder, for example `%LOCALAPPDATA%\PrintRx-chat`. The extracted root contains both `.agents` and `plugins`. Check **Properties → Digital Signatures** on `plugins\printrx\PrintRx.exe` for **Princeton University**.
-3. Open the extracted root as a local project in ChatGPT Desktop, then restart the app. In **Plugins**, select the **PrintRx** marketplace and install **PrintRx**. If you have the Codex CLI, you can register the extracted folder with `codex plugin marketplace add "$env:LOCALAPPDATA\PrintRx-chat"` before restarting.
+3. Open the extracted root as a local project in ChatGPT Desktop, then restart the app. In **Plugins**, select the **PrintRx** marketplace and install **PrintRx**. If you have the Codex CLI, you can register the extracted folder with `codex plugin marketplace add "$env:LOCALAPPDATA\PrintRx-chat"` and install with `codex plugin add printrx@printrx-local`.
 4. Start a new local chat, select **@PrintRx**, and ask “Is the spooler running, and which printer has waiting jobs?” In a managed workspace, IT may need to enable local plugins. [OpenAI local marketplace setup](https://developers.openai.com/plugins/build/plugins#install-a-local-plugin-manually)
 
 ## What to ask

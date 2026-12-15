@@ -25,7 +25,10 @@ jobs:
       - name: Exercise the packaged CLI
         run: .\tests\Console.Tests.ps1
       - name: Exercise the packaged desktop plugin
-        run: python tests/Mcp.Tests.py
+        run: |
+          # Release packaging replaces the unsigned candidate after the executable is signed.
+          .\scripts\Package-Plugin.ps1
+          python tests/Mcp.Tests.py
       - name: Render windows and capture a healthy baseline
         run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
       - uses: actions/upload-artifact@v7.0.2

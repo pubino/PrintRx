@@ -3,7 +3,7 @@
   "mcpServers": {
     "printrx": {
       "type": "stdio",
-      "command": "${PLUGIN_ROOT}/PrintRx.exe",
+      "command": "./PrintRx.exe",
       "args": ["--mcp"],
       "cwd": "${PLUGIN_ROOT}"
     }
