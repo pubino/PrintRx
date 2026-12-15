@@ -29,7 +29,8 @@ try {
     # Verify the entire capture chain before offering publisher approval or running a script.
     $certs = @{}
     $access = $env:PRINTENICIAN_REQUEST -in 'setup','remove'
-    $files = if ($access) { 'Configure-PrintRepair.ps1' } else { 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1' }
+    $driver = $env:PRINTENICIAN_REQUEST -eq 'driver'
+    $files = if ($driver) { 'technician/DriverTrial.ps1' } elseif ($access) { 'Configure-PrintRepair.ps1' } else { 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1' }
     foreach ($file in $files) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file
         if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') {
@@ -50,7 +51,18 @@ try {
         try { $store.Add($cert) } finally { $store.Close() }
     }
     # The console kit also writes findings to the information stream. Keep the prompt channel separate.
-    if ($access) {
+    if ($driver) {
+        $params = @{ Action = $env:PRINTENICIAN_ACTION; QueueName = $env:PRINTENICIAN_QUEUE; Alternative = $env:PRINTENICIAN_ALTERNATIVE
+            ExpectedDriver = $env:PRINTENICIAN_EXPECTED; ExpectedPortKey = $env:PRINTENICIAN_PORTKEY; TrialId = $env:PRINTENICIAN_TRIAL }
+        $result = & '.\technician\DriverTrial.ps1' @params -Confirm:$false
+        if ($params.Action -ne 'inspect') {
+            $result = & '.\technician\DriverTrial.ps1' -Action inspect -QueueName $params.QueueName
+        }
+        if ($null -ne $result) {
+            $json = ConvertTo-Json -InputObject $result -Compress
+            [Console]::WriteLine('driver ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+        }
+    } elseif ($access) {
         $options = if ($env:PRINTENICIAN_REQUEST -eq 'remove') { @{ Remove = $true } } else { @{ OperatorSid = $env:PRINTENICIAN_SID } }
         $options.DryRun = $env:PRINTENICIAN_APPLY -cne 'yes'
         $null = & '.\Configure-PrintRepair.ps1' @options

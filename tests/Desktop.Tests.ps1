@@ -77,12 +77,23 @@ foreach ($admin in $false,$true) {
             Check ($window.FindName('StaffInventory').Text -match '^(Visible printers:|No printers found)') 'Preview finishes automatic discovery without a manual refresh'
             Check ($switch.Content -eq 'Staff (preview)' -and !$window.FindName('Workbench').IsVisible -and !$window.FindName('Comparison').IsVisible) 'Elevated staff preview hides all technician tools'
             Check ($window.FindName('Service').IsVisible -and $window.FindName('StaffExport').IsEnabled) 'Preview retains staff diagnostics and export'
+            Check (!$window.FindName('DriverPanel').IsVisible -and !$window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('RestoreDriver').IsEnabled) 'Staff preview cannot inspect or mutate a driver trial'
             Check (!$window.FindName('ChangePrintLog').IsVisible -and !$window.FindName('ChangePrintLog').IsEnabled) 'Elevated staff preview cannot configure print history'
             Check (!$window.FindName('Healthy').IsEnabled -and !$window.FindName('CompareBody').IsEnabled) 'Staff preview disables technician commands for Windows automation'
             $switch.RaiseEvent([Windows.RoutedEventArgs]::new($click))
             Check ($switch.Content -eq 'Technician' -and $window.FindName('Workbench').IsVisible) 'Return to technician in the same elevated window'
             Check (!$window.FindName('Followup').IsVisible) 'Follow-up actions require saved evidence'
             Check ($window.FindName('Queue').Items.Count -gt 0) 'Missing-printer capture option'
+            # A missing or newly selected queue must never offer a stale driver mutation.
+            $window.FindName('DriverPanel').IsExpanded = $true
+            $queue = $window.FindName('Queue')
+            $queue.ItemsSource = [string[]]@('Whole PC / missing printer','QA printer')
+            $queue.SelectedIndex = 0
+            Check (!$window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('SwitchDriver').IsEnabled) 'Whole-PC cases have no driver target'
+            $queue.SelectedIndex = 1
+            $window.UpdateLayout()
+            Check ($window.FindName('ReadDrivers').IsVisible -and $window.FindName('ReadDrivers').IsEnabled -and !$window.FindName('RestoreDriver').IsVisible) 'Selecting a queue enables inspection before any mutation'
+            Save-View $window (Join-Path $root 'build\driver.png')
         }
     } finally { $window.Close() }
 }
@@ -210,7 +221,7 @@ try {
         }
         $staffWindow.FindName('StaffPrinter').SelectedIndex=1
         Check $send.IsEnabled 'Choosing one of multiple printers enables the Staff test'
-        $task=$staffUi.GetType().GetMethod('TracePage',$instanceFlags).Invoke($staffUi,@('missing-staff-qa-printer',$null))
+        $task=$staffUi.GetType().GetMethod('TracePage',$instanceFlags).Invoke($staffUi,@('missing-staff-qa-printer',$null,'Synthetic driver A'))
         Wait-Panel { $task.IsCompleted }
         $null=$task.GetAwaiter().GetResult()
         $staffWindow.FindName('StaffOutcome').SelectedIndex=3
@@ -219,6 +230,7 @@ try {
         try {
             $snapshot.GetType().GetMethod('Export',$instanceFlags).Invoke($snapshot,@($file))
             $saved=[IO.File]::ReadAllText($file) | ConvertFrom-Json
+            Check ($saved.TestPage.DriverBeforeTest -eq 'Synthetic driver A') 'Report identifies the driver observed before the A/B test'
             Check ($saved.TestPage.PhysicalResult -eq 'No page observed' -and $saved.TestPage.Steps.Count -gt 0) 'Staff report includes test evidence and physical outcome'
         } finally { Remove-Item -LiteralPath $file }
     } finally { $staffWindow.Close() }
@@ -240,7 +252,7 @@ try {
     Check (!$window.FindName('SendTest').IsEnabled) 'Whole PC selection cannot send a test job'
     $window.FindName('TracePanel').IsExpanded = $true
     # Use a nonexistent queue so the test never sends to the runner's default printer.
-    $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null))
+    $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null,'Synthetic driver B'))
     Wait-Panel { $testTask.IsCompleted }
     $null = $testTask.GetAwaiter().GetResult()
     $steps = $window.FindName('TraceSteps').Items

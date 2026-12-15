@@ -35,4 +35,5 @@ jobs:
             build/technician.png
             build/comparison.png
             build/guidance.png
+            build/driver.png
           if-no-files-found: error

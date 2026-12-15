@@ -13,6 +13,7 @@ set "candidate=build\Printenician-%RANDOM%-%RANDOM%-%RANDOM%.exe"
  "/resource:Printer Technician.cmd,kit/Printer Technician.cmd" ^
  /resource:staff/Launch.cmd,kit/staff/Launch.cmd /resource:staff/PrinterHelp.ps1,kit/staff/PrinterHelp.ps1 ^
  "/resource:staff/Printer Help.cmd,kit/staff/Printer Help.cmd" ^
+ /resource:technician/DriverTrial.ps1,kit/technician/DriverTrial.ps1 ^
  /resource:technician/Probe.ps1,kit/technician/Probe.ps1 /resource:technician/Technician.ps1,kit/technician/Technician.ps1 ^
  "/resource:technician/Native Printer Checks.cmd,kit/technician/Native Printer Checks.cmd" ^
  /resource:desktop/Capture.ps1,kit/desktop/Capture.ps1 /resource:desktop/Window.xaml,Window.xaml ^

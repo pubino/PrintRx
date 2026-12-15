@@ -28,6 +28,7 @@ namespace Printenician
     {
         [DataMember] internal readonly string QueueKey, StartedUtc, Mode;
         [DataMember] internal readonly string Version = typeof(JobTrace).Assembly.GetName().Version.ToString(3);
+        [DataMember(EmitDefaultValue = false)] internal string DriverBeforeTest;
         [DataMember] internal string PhysicalResult = "Unchecked";
         [DataMember] internal readonly ObservableCollection<TraceStep> Steps = new ObservableCollection<TraceStep>();
 

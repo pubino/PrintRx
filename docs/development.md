@@ -11,14 +11,22 @@ On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and its inclu
 
 Run the console and desktop suites in an elevated STA Windows PowerShell session. The console suite launches the compiled executable with redirected streams and checks exit codes, role restrictions and exported evidence. It renders staff and technician windows, checks accessible controls and embedded resources, and exercises the windowless capture worker under Restricted and AllSigned policies. It verifies cancellation before data collection and saves a read-only baseline in a temporary case. On the test PC it enables and disables the PrintService Operational channel and restores the original setting. The desktop suite also compares two synthetic local cases through the WPF panel. The portable suite checks folder and ZIP comparisons, incomplete evidence and capture selection. It includes a 20-second hung-provider test. On macOS or Linux with PowerShell 7, use `make check` or `make check PWSH=/path/to/pwsh`.
 
+On an isolated Windows PC with two installed drivers, run the packaged driver round-trip test after building. Supply names from `Get-PrinterDriver` and an existing local port from `Get-PrinterPort`:
+
+```powershell
+.\tests\DriverTrial.Windows.ps1 -Original 'Microsoft Print To PDF' -Alternative 'Microsoft Virtual Print Class Driver' -Port 'PORTPROMPT:'
+```
+
+The test creates and removes its own queue. It checks driver B, recovery from a fresh read, the original driver and port, and the restored paper, duplex and color defaults.
+
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 
 The executable and validation screenshots are written to `build/`. Run `build\Printenician.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.
 
 ## Publish a signed release
 
-1. On a trusted release workstation, sign the five runtime scripts identified in `.gitattributes` with the approved Azure Artifact Signing Public Trust profile. Use SHA-256 and an RFC 3161 timestamp. Preserve exact bytes when committing the scripts. Build and test the release commit on Windows.
+1. On a trusted release workstation, sign the runtime scripts identified in `.gitattributes` with the approved Azure Artifact Signing Public Trust profile. Use SHA-256 and an RFC 3161 timestamp. Preserve exact bytes when committing the scripts. Build and test the release commit on Windows.
 2. Download `Printenician.exe` from the successful **Windows-desktop** artifact for the merge commit. Sign and timestamp that file with the same publisher. Generate `SHA256SUMS.txt` from the signed executable.
-3. Upload both assets to a draft release targeting the merge commit. Run **Verify signed release** on the release commit with the tag and **draft** selected. Publish after Windows verifies the six signatures, checksum, version and GUI launch. The published-release workflow repeats verification against the public download.
+3. Upload both assets to a draft release targeting the merge commit. Run **Verify signed release** on the release commit with the tag and **draft** selected. Publish after Windows verifies the executable and embedded signatures, checksum, version and GUI launch. The published-release workflow repeats verification against the public download.
 
 Jsign 7.6 supports the runtime scripts and executable. Get a short-lived Azure CLI token for `https://codesigning.azure.net` on the release workstation. Supply it to Jsign through `--storepass env:PRINTENICIAN_SIGNING_TOKEN`, with `--storetype TRUSTEDSIGNING`, the regional endpoint as `--keystore`, and `account/profile` as `--alias`. Keep the token out of source control, command arguments and CI. [Jsign reference](https://ebourg.github.io/jsign/) · [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)

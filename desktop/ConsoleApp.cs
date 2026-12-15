@@ -213,7 +213,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
         {
             if (IsPdf(printer) != !string.IsNullOrWhiteSpace(pdf)) throw new ArgumentException("Supply a PDF path only for Microsoft Print to PDF, which requires one.");
             report.SelectedQueueKey = printer.Reading.QueueKey;
-            latest = report.TestPage = new JobTrace(printer.Name, Mode);
+            latest = report.TestPage = new JobTrace(printer.Name, Mode) { DriverBeforeTest = printer.Reading.Driver };
             try {
                 JobTrace.RunWorker(printer.Name, pdf == null ? null : Path.GetFullPath(pdf), step => {
                     latest.Record(step);
@@ -259,7 +259,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             {
                 Console.WriteLine("\nPrintenician v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
                 Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
-                if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer");
+                if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test");
                 if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
                 Console.WriteLine("[M] Switch role  [Enter] Exit");
                 string input = Console.ReadLine();
@@ -307,6 +307,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                             if (state != null) Console.WriteLine(TechnicianTools.SetLog(state == "Enabled")); break;
                         case "2": Console.WriteLine(TechnicianTools.Configure(KitPath, false, Ask("Staff SID from whoami /user"), Policy, Yes)); break;
                         case "3": Console.WriteLine(TechnicianTools.Configure(KitPath, true, null, Policy, Yes)); break;
+                        case "A": RequireTechnician(); DriverMenu(); break;
                         case "N":
                             var sample = TechnicianTools.NativeSample(KitPath); Console.WriteLine(sample);
                             File.WriteAllText(Ask("Save native checks to text path"), sample); break;
@@ -316,6 +317,24 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
                 } catch (EndOfStreamException) { return; }
                 catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); }
             }
+        }
+
+        void DriverMenu()
+        {
+            string printer = PickQueue();
+            if (string.IsNullOrEmpty(printer)) return;
+            var state = DriverTrial.Read(KitPath, printer, Policy);
+            Console.WriteLine(state.Description());
+            string target = null;
+            if (!state.Active)
+            {
+                if (state.Candidates.Length == 0) return;
+                target = Pick("Alternative driver B (Enter to cancel)", state.Candidates, true);
+                if (target == null) return;
+            }
+            if (!Yes(state.Confirmation(target))) return;
+            state.Change(KitPath, target, Policy);
+            Console.WriteLine(state.Active ? "Restored driver A and its saved defaults." : "Driver B is active. Use T for a test page, then A to restore the original driver.");
         }
 
         string PickQueue()
