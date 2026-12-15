@@ -40,6 +40,7 @@ In **Diagnostics**, **Refresh status** updates the spooler state and shows wheth
 
 Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diagnostics. Comparison reads the saved evidence and leaves both cases intact.
 
+- [Advanced technician controls for staff restart access and native diagnostics](docs/operations.md#advanced)
 - [Set up staff restart access, handle policy prompts, or remove the pilot](docs/operations.md)
 - [Interpret findings and select the next test](docs/diagnostics.md)
 - [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.6 QA)](docs/interface-parity.md)
