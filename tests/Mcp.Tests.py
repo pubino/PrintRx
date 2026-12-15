@@ -278,7 +278,8 @@ class PluginTests(unittest.TestCase):
         session.send(self.req(5, "tools/call", {"name": "compare_cases", "arguments": {}}))
         time.sleep(1)
         session.send(self.req(6, "tools/call", {"name": "compare_cases", "arguments": {}}))
-        self.assertIsNotNone(response(session.until(lambda m: m.get("id") == 6, 5), 6))
+        seen = session.until(lambda m: m.get("id") == 6, 5)
+        self.assertIsNotNone(response(seen, 6), f"No answer to a call after cancellation: {[m for _, m in seen]}")
 
     def test_end_of_input_closes_prompt(self):
         """When the host disconnects, an open prompt closes and the process exits."""
