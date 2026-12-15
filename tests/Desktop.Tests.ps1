@@ -212,6 +212,10 @@ $inventory = $inventoryType.GetMethod('Read',$flags).Invoke($null,@())
 $instanceFlags = [Reflection.BindingFlags]'Instance,NonPublic'
 $state = $inventoryType.GetField('State',$instanceFlags).GetValue($inventory)
 Check ($state -eq 'OK') "Live staff queue worker completed ($state)"
+# The technician list must keep machine queues even when the print system stalls, and add
+# per-user connections it reports without duplicating a queue both sources list.
+$merged = $inventoryType.GetMethod('Merge',$flags).Invoke($null,@([string[]]@('Local B','local a'),[string[]]@('\\srv\Front','LOCAL B','')))
+Check ($merged.Count -eq 3 -and $merged -ccontains 'local a' -and $merged -ccontains 'Local B' -and $merged -ccontains '\\srv\Front') "Technician queue list merges both sources once ($($merged -join '; '))"
 # Per-user printer connections come from the print system and have no entry under
 # HKLM\...\Print\Printers, so the technician picker used to omit them. Staff inventory also
 # used the server-side short name, which cannot address a connection for a test page.
