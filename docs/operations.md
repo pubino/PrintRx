@@ -2,7 +2,7 @@
 
 ## Advanced
 
-In the v0.2.7 QA build, open **Technician** mode and select the **Advanced** tab.
+Open **Technician** mode and select the **Advanced** tab.
 
 | Action | When to use it |
 | --- | --- |
@@ -16,33 +16,33 @@ In the v0.2.7 QA build, open **Technician** mode and select the **Advanced** tab
 ## Enable the staff restart button
 
 1. On the target PC, run `whoami /user` in the **staff member’s normal session**. Copy the SID.
-2. IT can compare `Get-FileHash .\Printenician.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open the **Advanced** tab in the QA build.
-3. Enter the staff SID, choose **Set up staff restart…**, review the grant and confirm. In the signed v0.1.3 release, open **Console** and choose **2**.
+2. IT can compare `Get-FileHash .\PrintRx.exe -Algorithm SHA256` with `SHA256SUMS.txt` on the release page. Check the **Princeton University** signature under **Properties → Digital Signatures**. Put the verified executable in an administrator-controlled location, run it as administrator, and open the **Advanced** tab.
+3. Enter the staff SID, choose **Set up staff restart…**, review the grant and confirm.
 4. Open the app normally as the staff member. On an idle PC, choose **Restart printing** and verify a one-page print on the expected paper. Repeat during an actual stall before expanding the pilot.
 
 Setup creates the on-demand task `\PrintDr-RestartSpooler`. The selected SID receives read and execute access. SYSTEM runs a fixed local spooler restart. Repeating setup with another SID replaces the operator grant. The restart affects every printer on that PC and can resume queued jobs.
 
 ## If Windows blocks a script
 
-Staff GUI actions use Windows directly. Technician captures and restarts show consent, findings, and errors in Printenician. Only **Console** opens a terminal.
+Staff GUI actions use Windows directly. Technician captures and restarts show consent, findings, and errors in PrintRx. Only **Console** opens a terminal.
 
 | Prompt or restriction | Action |
 | --- | --- |
 | Local Restricted policy | Review the offered process-only policy change. Choose **Yes** to use the displayed policy for this operation or **No** to cancel before collection or restart. |
-| Printenician asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
+| PrintRx asks whether to trust Princeton University | If authorized, choose **Yes** to add the verified signing certificate to the current technician account’s **Trusted Publishers**. This approval also applies to other scripts signed with that certificate. To revoke it, open **certmgr.msc → Trusted Publishers → Certificates** and match the thumbprint. On managed endpoints, have endpoint IT approve the publisher. |
 | Invalid or missing signature on a release file | Download a fresh copy and check the publisher and checksum. |
-| Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, use **Advanced → Save native checks…** in the QA app, or launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
+| Managed Restricted or application control | Ask endpoint IT to authorize the release under departmental policy. For an approved source kit, use **Advanced → Save native checks…**, or launch `technician\Native Printer Checks.cmd` for native service checks, Device Manager, and Event Viewer. |
 
-To use the console independently, extract the **Source code (zip)** for your version from the [releases page](https://github.com/pubino/printenician/releases) to a local IT-controlled folder. The source launchers **Printer Technician.cmd** and **staff/Printer Help.cmd** use the EXE alongside the kit or in its `build` folder. A full checkout builds the EXE on first use and requires write access to `build`. For a staff-only pilot, place the EXE beside **Printer Help.cmd**. A stripped script-only kit retains its original recovery menu. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
+To use the console independently, extract the **Source code (zip)** for your version from the [releases page](https://github.com/pubino/PrintRx/releases) to a local IT-controlled folder. The source launchers **Printer Technician.cmd** and **staff/Printer Help.cmd** use the EXE alongside the kit or in its `build` folder. A full checkout builds the EXE on first use and requires write access to `build`. For a staff-only pilot, place the EXE beside **Printer Help.cmd**. A stripped script-only kit retains its original recovery menu. [Microsoft’s execution policy reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 ## Test two installed drivers
 
 1. In Technician mode, select the affected local queue above the tabs and open **Drivers**. Use **Send test page**, record the physical result, and save the trace as `driver-A.json`. If paper size matters, also capture a baseline.
-2. Select **Read drivers**. If the driver is missing, select **Install driver…**. In the Windows wizard, select a model or use **Have Disk…** to browse to the manufacturer’s INF for this PC’s architecture. When the wizard closes, Printenician refreshes the selected queue’s driver list. Choose the compatible alternative, then **Switch to B…** and confirm. Schedule a quiet period: the change affects everyone using the queue. Queued jobs block a switch or restore.
+2. Select **Read drivers**. If the driver is missing, select **Install driver…**. In the Windows wizard, select a model or use **Have Disk…** to browse to the manufacturer’s INF for this PC’s architecture. When the wizard closes, PrintRx refreshes the selected queue’s driver list. Choose the compatible alternative, then **Switch to B…** and confirm. Schedule a quiet period: the change affects everyone using the queue. Queued jobs block a switch or restore.
 3. Send the same test page or repeat the same application print. Check the output and paper size. Save the second trace as `driver-B.json`. Each trace records the driver observed before submission. On **Diagnostics**, **Capture again** records queue driver, version and paper evidence in the case.
-4. Select **Restore A and defaults…**. Printenician rebinds the saved driver, reapplies its queue print ticket and checks the reported paper size. Check one page from the staff application to verify its own preferences.
+4. Select **Restore A and defaults…**. PrintRx rebinds the saved driver, reapplies its queue print ticket and checks the reported paper size. Check one page from the staff application to verify its own preferences.
 
-Closing the app leaves the selected driver active. To resume, select the same queue and **Read drivers** again. The original driver and ticket are saved before the first change, under the system profile’s `AppData\Local\Printenician\DriverTrials`. If Windows reports a partial change, read the current state and retry **Restore A and defaults…**. If the queue’s port or driver was changed independently, inspect it in Print Management first.
+Closing the app leaves the selected driver active. To resume, select the same queue and **Read drivers** again. The recovery folder retains its original name so earlier trials can be restored. The original driver and ticket are saved before the first change, under the system profile’s `AppData\Local\Printenician\DriverTrials`. If Windows reports a partial change, read the current state and retry **Restore A and defaults…**. If the queue’s port or driver was changed independently, inspect it in Print Management first.
 
 The picker lists installed driver names for the PC’s architecture. Two releases registered under the same driver name need separate package-level testing. [Windows Add Printer Driver Wizard](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/rundll32-printui) · [Microsoft’s queue driver settings](https://learn.microsoft.com/en-us/powershell/module/printmanagement/set-printer) · [Windows queue print tickets](https://learn.microsoft.com/en-us/powershell/module/printmanagement/set-printconfiguration)
 

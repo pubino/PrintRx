@@ -4,11 +4,11 @@ $source = Join-Path (Split-Path $PSScriptRoot) 'desktop/CaseComparison.cs'
 $testApi = @'
 public static class CompareFixture {
     public static void Export(string left, string before, string right, string after, string to) {
-        Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after).Export(to);
+        PrintRx.CaseComparison.Compare(new PrintRx.SavedCase(left), before, new PrintRx.SavedCase(right), after).Export(to);
     }
-    public static string[] Captures(string path) { return new Printenician.SavedCase(path).Captures; }
-    public static Printenician.ComparisonRow[] Run(string left, string before, string right, string after) {
-        return Printenician.CaseComparison.Compare(new Printenician.SavedCase(left), before, new Printenician.SavedCase(right), after).Rows;
+    public static string[] Captures(string path) { return new PrintRx.SavedCase(path).Captures; }
+    public static PrintRx.ComparisonRow[] Run(string left, string before, string right, string after) {
+        return PrintRx.CaseComparison.Compare(new PrintRx.SavedCase(left), before, new PrintRx.SavedCase(right), after).Rows;
     }
 }
 '@
@@ -17,7 +17,7 @@ if ($PSVersionTable.PSEdition -ne 'Core') {
     $options.ReferencedAssemblies = 'System.Core','System.Xml','System.Xml.Linq','System.IO.Compression','System.IO.Compression.FileSystem','System.Runtime.Serialization'
 }
 if (!('CompareFixture' -as [type])) { Add-Type -TypeDefinition (([IO.File]::ReadAllText($source)) + $testApi) @options }
-$dir = Join-Path ([IO.Path]::GetTempPath()) ('printenician-compare-' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('printrx-compare-' + [guid]::NewGuid().ToString('N'))
 $checks = [Collections.Generic.List[string]]::new()
 function Expect($condition, $label) { if (!$condition) { throw $label }; $checks.Add($label) }
 function Json($path, $data) { [IO.File]::WriteAllText($path, (ConvertTo-Json $data -Depth 8)) }

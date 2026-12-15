@@ -26,7 +26,7 @@ if ($assembly.GetName().Version -ge [version]'0.2.5.0') { $expected += 'kit/tech
 $actual = @($assembly.GetManifestResourceNames() | Where-Object { $_ -like '*.ps1' })
 if (Compare-Object $expected $actual -CaseSensitive) { throw 'Unexpected embedded PowerShell file set' }
 
-$temp = Join-Path ([IO.Path]::GetTempPath()) ('printenician-signature-' + [guid]::NewGuid())
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('printrx-signature-' + [guid]::NewGuid())
 $null = [IO.Directory]::CreateDirectory($temp)
 try {
     foreach ($name in $expected) {

@@ -5,7 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 
-namespace Printenician
+namespace PrintRx
 {
     internal static class CaptureWorker
     {
@@ -21,11 +21,11 @@ namespace Printenician
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
             };
             // Never inherit a configuration request from the parent environment.
-            info.EnvironmentVariables["PRINTENICIAN_REQUEST"] = "capture";
-            info.EnvironmentVariables.Remove("PRINTENICIAN_APPLY");
-            info.EnvironmentVariables.Remove("PRINTENICIAN_SID");
+            info.EnvironmentVariables["PRINTRX_REQUEST"] = "capture";
+            info.EnvironmentVariables.Remove("PRINTRX_APPLY");
+            info.EnvironmentVariables.Remove("PRINTRX_SID");
             if (inputs != null)
-                foreach (var item in inputs) info.EnvironmentVariables["PRINTENICIAN_" + item.Key] = item.Value;
+                foreach (var item in inputs) info.EnvironmentVariables["PRINTRX_" + item.Key] = item.Value;
             return info;
         }
 

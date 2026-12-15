@@ -9,13 +9,13 @@ param(
 # Opt-in hardware-independent integration test. Use two installed drivers and a test port on an isolated Windows PC.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$exe = Join-Path $root 'build\Printenician.exe'
+$exe = Join-Path $root 'build\PrintRx.exe'
 $assembly = [Reflection.Assembly]::LoadFrom($exe)
 $static = [Reflection.BindingFlags]'Static, NonPublic'
 $instance = [Reflection.BindingFlags]'Instance, NonPublic'
-$type = $assembly.GetType('Printenician.DriverTrial')
-$name = 'Printenician QA ' + [guid]::NewGuid().ToString('N')
-$kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract',$static).Invoke($null,@())
+$type = $assembly.GetType('PrintRx.DriverTrial')
+$name = 'PrintRx QA ' + [guid]::NewGuid().ToString('N')
+$kit = $assembly.GetType('PrintRx.Kit').GetMethod('Extract',$static).Invoke($null,@())
 $created = $false
 $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
 $removeTrust = $false

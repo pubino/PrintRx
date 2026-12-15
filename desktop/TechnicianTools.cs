@@ -5,7 +5,7 @@ using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.IO.Compression;
 
-namespace Printenician
+namespace PrintRx
 {
     internal sealed class PrintCase
     {

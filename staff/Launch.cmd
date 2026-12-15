@@ -1,17 +1,17 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "root=%~dp0.."
-set "app=%root%\Printenician.exe"
+set "app=%root%\PrintRx.exe"
 if exist "%app%" goto app
-set "app=%~dp0Printenician.exe"
+set "app=%~dp0PrintRx.exe"
 if exist "%app%" goto app
-set "app=%root%\build\Printenician.exe"
+set "app=%root%\build\PrintRx.exe"
 if exist "%app%" goto app
 if exist "%root%\scripts\Build.cmd" (
     call "%root%\scripts\Build.cmd" || exit /b 1
     goto app
 )
-echo Script-only kit. For the full console, place Printenician.exe beside the launcher.
+echo Script-only kit. For the full console, place PrintRx.exe beside the launcher.
 set "PRINTDR_STAFF_DIR=%~dp0"
 set "PRINTDR_PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PRINTDR_PS=%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe"

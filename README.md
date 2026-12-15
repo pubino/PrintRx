@@ -1,4 +1,4 @@
-# Printenician
+# PrintRx
 
 Diagnose an offline or stalled Windows USB printer while the fault is still present. Staff can save printer status for IT and request an IT-authorized restart. Technicians can capture a working baseline, investigate a fault, and export the evidence for a ticket.
 
@@ -7,24 +7,28 @@ Diagnose an offline or stalled Windows USB printer while the fault is still pres
 In a regular **Windows PowerShell** window, paste this one line. It saves the portable app in your profile and opens the staff view.
 
 ```powershell
-$p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/pubino/printenician/releases/latest/download/Printenician.exe' -OutFile $p; Start-Process -FilePath $p
+$p = Join-Path $env:LOCALAPPDATA 'PrintRx.exe'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/pubino/PrintRx/releases/latest/download/PrintRx.exe' -OutFile $p; Start-Process -FilePath $p
 ```
 
-Next time, open `%LOCALAPPDATA%\Printenician.exe`. Close the app before downloading it again. You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/printenician/releases/latest).
+Next time, open `%LOCALAPPDATA%\PrintRx.exe`. Close the app before downloading it again. You can also download the executable and SHA-256 checksum from the [release page](https://github.com/pubino/PrintRx/releases/latest).
 
-Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its five runtime scripts carry timestamped **Princeton University** signatures. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
+Use Windows 10 or 11 with .NET Framework 4.8 or later. Technician diagnostics also use the built-in Windows PowerShell 5.1. The executable and its six runtime scripts carry timestamped **Princeton University** signatures. To verify the download, open **Properties → Digital Signatures**, select Princeton University, and check **Details** for a valid signature.
+
+## ChatGPT Desktop plugin
+
+Download **PrintRx-plugin.zip** from the same release to check printer status, send a test page, request a delegated restart, prepare a technician capture, or compare saved cases from a local Windows chat. [Install the plugin and try example requests](docs/desktop-plugin.md)
 
 ## When a printer stops printing
 
-**Staff workflow in the QA build**
+**Staff**
 
-1. While the printer is stalled, open Printenician normally. **Diagnostics** shows the Print Spooler state and whether Windows is recording print-job history.
-2. Printenician finds your printers automatically. Choose the affected printer if more than one is listed. To test it, select **Send test page** and record whether it printed correctly.
+1. While the printer is stalled, open PrintRx normally. **Print system** shows the Print Spooler state and whether Windows is recording print-job history.
+2. PrintRx finds your printers automatically. Choose the affected printer if more than one is listed. To test it, select **Send test page** and record whether it printed correctly.
 3. Select **Save report for IT…** and attach the JSON file to your ticket. It includes the latest test and your answer. Include the printer model, which application you used and whether a page came out. You can save a report even when the queue cannot be read.
 
 Select **Open printers** to inspect the queue in Windows. If it remains stalled, choose **Restart printing** and confirm when other printing on the PC can pause. Check the printer for waiting pages before sending another. If the app says restart is unavailable, contact IT with the printer model and time.
 
-**IT (QA build):** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Technician mode opens on **Diagnostics**. Choose the printer above the tabs. For a capture, select the expected paper size and when the fault first appeared.
+**IT** Use a verified copy of the executable in an administrator-controlled folder and select **Staff** in the header to request Technician mode through Windows. You can also launch it with **Run as administrator**. Technician mode opens on **Diagnostics**. Choose the printer above the tabs. For a healthy baseline, leave **Fault first noticed** at **None**. For an incident, choose an onset or explicitly select **Unknown**.
 
 | Goal | What to do |
 | --- | --- |
@@ -43,5 +47,5 @@ Cases stay under `%LOCALAPPDATA%\PrintDr\Incidents` for the account running diag
 - [Advanced technician controls for staff restart access and native diagnostics](docs/operations.md#advanced)
 - [Set up staff restart access, handle policy prompts, or remove the pilot](docs/operations.md)
 - [Interpret findings and select the next test](docs/diagnostics.md)
-- [Run the interactive console or automate status reports, test pages, log changes and comparisons (v0.2.7 QA)](docs/interface-parity.md)
+- [Run the interactive console or automate status reports, test pages, log changes and comparisons](docs/interface-parity.md)
 - [Build and test from source](docs/development.md)

@@ -11,7 +11,7 @@ function Confirm-Desktop($question) {
 }
 try {
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
-        throw 'Application control restricts diagnostics. Ask endpoint IT to approve Printenician.'
+        throw 'Application control restricts diagnostics. Ask endpoint IT to approve PrintRx.'
     }
     $policy = Get-ExecutionPolicy
     $scopes = @(Get-ExecutionPolicy -List)
@@ -28,13 +28,13 @@ try {
 
     # Verify the entire capture chain before offering publisher approval or running a script.
     $certs = @{}
-    $access = $env:PRINTENICIAN_REQUEST -in 'setup','remove'
-    $driver = $env:PRINTENICIAN_REQUEST -eq 'driver'
+    $access = $env:PRINTRX_REQUEST -in 'setup','remove'
+    $driver = $env:PRINTRX_REQUEST -eq 'driver'
     $files = if ($driver) { 'technician/DriverTrial.ps1' } elseif ($access) { 'Configure-PrintRepair.ps1' } else { 'desktop/Capture.ps1','technician/Technician.ps1','technician/Probe.ps1' }
     foreach ($file in $files) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file
         if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Princeton University') {
-            throw ('Windows could not verify the signed ' + $file + '. Download a fresh copy of Printenician.')
+            throw ('Windows could not verify the signed ' + $file + '. Download a fresh copy of PrintRx.')
         }
         $certs[$sig.SignerCertificate.Thumbprint] = $sig.SignerCertificate
     }
@@ -52,8 +52,8 @@ try {
     }
     # The console kit also writes findings to the information stream. Keep the prompt channel separate.
     if ($driver) {
-        $params = @{ Action = $env:PRINTENICIAN_ACTION; QueueName = $env:PRINTENICIAN_QUEUE; Alternative = $env:PRINTENICIAN_ALTERNATIVE
-            ExpectedDriver = $env:PRINTENICIAN_EXPECTED; ExpectedPortKey = $env:PRINTENICIAN_PORTKEY; TrialId = $env:PRINTENICIAN_TRIAL }
+        $params = @{ Action = $env:PRINTRX_ACTION; QueueName = $env:PRINTRX_QUEUE; Alternative = $env:PRINTRX_ALTERNATIVE
+            ExpectedDriver = $env:PRINTRX_EXPECTED; ExpectedPortKey = $env:PRINTRX_PORTKEY; TrialId = $env:PRINTRX_TRIAL }
         $result = & '.\technician\DriverTrial.ps1' @params -Confirm:$false
         if ($params.Action -ne 'inspect') {
             $result = & '.\technician\DriverTrial.ps1' -Action inspect -QueueName $params.QueueName
@@ -63,8 +63,8 @@ try {
             [Console]::WriteLine('driver ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
         }
     } elseif ($access) {
-        $options = if ($env:PRINTENICIAN_REQUEST -eq 'remove') { @{ Remove = $true } } else { @{ OperatorSid = $env:PRINTENICIAN_SID } }
-        $options.DryRun = $env:PRINTENICIAN_APPLY -cne 'yes'
+        $options = if ($env:PRINTRX_REQUEST -eq 'remove') { @{ Remove = $true } } else { @{ OperatorSid = $env:PRINTRX_SID } }
+        $options.DryRun = $env:PRINTRX_APPLY -cne 'yes'
         $null = & '.\Configure-PrintRepair.ps1' @options
     } else {
         $null = & '.\desktop\Capture.ps1' 6>$null 3>$null 4>$null 5>$null

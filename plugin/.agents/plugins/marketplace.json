@@ -1,0 +1,10 @@
+{
+  "name": "printrx-local",
+  "interface": { "displayName": "PrintRx" },
+  "plugins": [{
+    "name": "printrx",
+    "source": { "source": "local", "path": "./plugins/printrx" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
+  }]
+}

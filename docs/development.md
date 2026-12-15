@@ -6,6 +6,7 @@ On 64-bit Windows, use Windows PowerShell 5.1, .NET Framework 4.8, and its inclu
 .\scripts\Build.ps1
 .\tests\Check.ps1
 .\tests\Console.Tests.ps1
+python tests/Mcp.Tests.py
 .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
 ```
 
@@ -21,12 +22,14 @@ For a zero-write preview of the worker entry point, run `.\technician\DriverTria
 
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 
-The executable and validation screenshots are written to `build/`. Run `build\Printenician.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.
+The build also creates `build/PrintRx-plugin.zip`. The plugin tests use Python 3.9+ with its standard library and launch the MCP command from a fresh extraction.
+
+The executable and validation screenshots are written to `build/`. Run `build\PrintRx.exe` normally for staff mode or as administrator for technician mode. No package restore, credentials, or database are required. Production signing certificates, if used, belong to the releasing organization.
 
 ## Publish a signed release
 
 1. On a trusted release workstation, sign the runtime scripts identified in `.gitattributes` with the approved Azure Artifact Signing Public Trust profile. Use SHA-256 and an RFC 3161 timestamp. Preserve exact bytes when committing the scripts. Build and test the release commit on Windows.
-2. Download `Printenician.exe` from the successful **Windows-desktop** artifact for the merge commit. Sign and timestamp that file with the same publisher. Generate `SHA256SUMS.txt` from the signed executable.
-3. Upload both assets to a draft release targeting the merge commit. Run **Verify signed release** on the release commit with the tag and **draft** selected. Publish after Windows verifies the executable and embedded signatures, checksum, version and GUI launch. The published-release workflow repeats verification against the public download.
+2. Download `PrintRx.exe` from the successful **Windows-desktop** artifact for the merge commit. Sign and timestamp that file with the same publisher. Run `scripts/Package-Plugin.ps1` using the signed executable, then generate `SHA256SUMS.txt` for both the EXE and plugin ZIP.
+3. Upload both files and their checksums to a draft release targeting the merge commit. Run **Verify signed release** on the release commit with the tag and **draft** selected. Publish after Windows verifies the executable and embedded signatures, checksum, version and GUI launch. The published-release workflow repeats verification against the public download.
 
-Jsign 7.6 supports the runtime scripts and executable. Get a short-lived Azure CLI token for `https://codesigning.azure.net` on the release workstation. Supply it to Jsign through `--storepass env:PRINTENICIAN_SIGNING_TOKEN`, with `--storetype TRUSTEDSIGNING`, the regional endpoint as `--keystore`, and `account/profile` as `--alias`. Keep the token out of source control, command arguments and CI. [Jsign reference](https://ebourg.github.io/jsign/) · [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+Jsign 7.6 supports the runtime scripts and executable. Get a short-lived Azure CLI token for `https://codesigning.azure.net` on the release workstation. Supply it to Jsign through `--storepass env:PRINTRX_SIGNING_TOKEN`, with `--storetype TRUSTEDSIGNING`, the regional endpoint as `--keystore`, and `account/profile` as `--alias`. Keep the token out of source control, command arguments and CI. [Jsign reference](https://ebourg.github.io/jsign/) · [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)

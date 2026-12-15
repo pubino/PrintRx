@@ -3,7 +3,7 @@ param([switch] $TestApprovedPublisher)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Add-Type -AssemblyName PresentationFramework
-$assembly = [Reflection.Assembly]::LoadFrom((Join-Path $root 'build\Printenician.exe'))
+$assembly = [Reflection.Assembly]::LoadFrom((Join-Path $root 'build\PrintRx.exe'))
 $passed = 0
 function Check($Value, $Message) {
     if (!$Value) { throw $Message }
@@ -21,7 +21,7 @@ function Save-View($window, $file) {
 }
 # GUI captures previously opened an interactive cmd.exe and stalled at its policy prompt.
 $flags = [Reflection.BindingFlags]'Static, NonPublic'
-$workerType = $assembly.GetType('Printenician.CaptureWorker')
+$workerType = $assembly.GetType('PrintRx.CaptureWorker')
 Check ($null -ne $workerType) 'GUI capture requires a windowless worker'
 $info = $workerType.GetMethod('StartInfo', $flags).Invoke($null, @($root.PSObject.BaseObject, $null))
 Check ($info.CreateNoWindow -and !$info.UseShellExecute -and $info.RedirectStandardInput -and $info.RedirectStandardOutput -and $info.RedirectStandardError) 'Worker owns its input and cannot open a console'
@@ -38,7 +38,7 @@ function Wait-Panel($predicate) {
 # Construct actual windows and inspect automation peers so a broken resource,
 # inaccessible action, or staff-visible technician control fails the release build.
 foreach ($admin in $false,$true) {
-    $ui = [Printenician.Desktop]::new($admin)
+    $ui = [PrintRx.Desktop]::new($admin)
     $window = $ui.Window
     $window.Show()
     try {
@@ -60,7 +60,7 @@ foreach ($admin in $false,$true) {
         Check ($tabs.IsVisible -eq $admin -and $tabs.SelectedIndex -eq 0) 'Navigation appears only for technicians and starts on Diagnostics'
         Check ($advancedPanel.IsVisible -eq $admin -and $advancedPanel.IsEnabled -eq $admin) 'Advanced follows the active role'
         # Missing-queue incidents and privileged setup used to require leaving the GUI.
-        Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 3) 'Case onset can be selected in technician mode'
+        Check ($window.FindName('Onset').IsVisible -eq $admin -and $window.FindName('Onset').Items.Count -eq 4 -and $window.FindName('Onset').SelectedItem -ceq 'None') 'Case onset can be selected in technician mode'
         foreach ($action in 'SetupAccess','RemoveAccess','NativeSample','Devices','Events') {
             Check ($window.FindName($action).IsEnabled -eq $admin) "Role enforcement for $action"
         }
@@ -72,6 +72,9 @@ foreach ($admin in $false,$true) {
         Check ($window.FindName('StaffExport').IsVisible -eq !$admin) 'Staff can save a status report'
         if ($admin) {
             Check ($window.FindName('Service').Text -like 'Print Spooler: *' -and $window.FindName('PrintLog').Text -like 'Print Job History: *') 'Diagnostic fields have stable labels and values'
+            # An empty incident must leave the case editable and never start a capture.
+            $window.FindName('Incident').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Check ($window.FindName('Status').Text -like '*Choose when*' -and $window.FindName('Onset').IsEnabled) 'Incident requires an explicit onset or Unknown'
             Check ($window.FindName('Advanced').Content -ceq 'Console') 'Compact console label'
             $switch = $window.FindName('Role')
             $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
@@ -116,7 +119,7 @@ foreach ($admin in $false,$true) {
     } finally { $window.Close() }
 }
 # Exercise the staff button without putting an interactive Windows consent prompt on a CI runner.
-$ctor = [Printenician.Desktop].GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0]
+$ctor = [PrintRx.Desktop].GetConstructors([Reflection.BindingFlags]'Instance,NonPublic')[0]
 foreach ($cancel in $false,$true) {
     $observed = [Collections.Generic.List[Diagnostics.ProcessStartInfo]]::new()
     $launch = [Action[Diagnostics.ProcessStartInfo]]{
@@ -134,14 +137,14 @@ foreach ($cancel in $false,$true) {
     } finally { if ($window.IsVisible) { $window.Close() } }
 }
 # Exercise the same bounded printer worker as Staff. An empty inventory is valid on a printerless PC.
-$inventoryType = $assembly.GetType('Printenician.QueueInventory')
+$inventoryType = $assembly.GetType('PrintRx.QueueInventory')
 $inventory = $inventoryType.GetMethod('Read',$flags).Invoke($null,@())
 $instanceFlags = [Reflection.BindingFlags]'Instance,NonPublic'
 $state = $inventoryType.GetField('State',$instanceFlags).GetValue($inventory)
 Check ($state -eq 'OK') "Live staff queue worker completed ($state)"
-$reportType = $assembly.GetType('Printenician.StaffReport')
+$reportType = $assembly.GetType('PrintRx.StaffReport')
 $staffReport = $reportType.GetMethod('ReadSystem',$flags).Invoke($null,@('Staff'))
-$readingType = $assembly.GetType('Printenician.PrinterReading')
+$readingType = $assembly.GetType('PrintRx.PrinterReading')
 $portMethod = $readingType.GetMethod('PortLabel',$flags)
 Check ($portMethod.Invoke($null,@('USB001')) -ceq 'USB001' -and $portMethod.Invoke($null,@('private-print-host')) -match '^Other-[A-F0-9]{20}$') 'Staff reports retain USB ports and redact custom port names'
 $serializer = [Runtime.Serialization.Json.DataContractJsonSerializer]::new($inventoryType)
@@ -168,7 +171,7 @@ try {
 # Drive the rendered panel through the same selectors and button used on an endpoint.
 $caseRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PrintDr\Incidents'
 $ids = @([guid]::NewGuid().ToString('N'), [guid]::NewGuid().ToString('N'))
-$panelUi = [Printenician.Desktop]::new($true)
+$panelUi = [PrintRx.Desktop]::new($true)
 $window = $panelUi.Window
 # Direct PowerShell event dispatch lacks the WPF message loop's synchronization context.
 $priorContext = [Threading.SynchronizationContext]::Current
@@ -255,7 +258,7 @@ try {
     } finally { $staffWindow.Close() }
     # A history event for another printer, another job, or another failed document
     # must never turn this trace into a reported success or failure.
-    $matchesEvent = $assembly.GetType('Printenician.TestPage').GetMethod('Matches',$flags)
+    $matchesEvent = $assembly.GetType('PrintRx.TestPage').GetMethod('Matches',$flags)
     foreach ($probe in @(
         @{Id=307; Fields=[string[]]@('42','redacted','user','pc','Queue A'); Want=$true},
         @{Id=307; Fields=[string[]]@('42','redacted','user','pc','Queue B'); Want=$false},
@@ -270,15 +273,15 @@ try {
     $window.FindName('Queue').SelectedIndex = 0
     Check (!$window.FindName('SendTest').IsEnabled) 'Whole PC selection cannot send a test job'
     # An open incident must survive navigation so later captures stay in the same case.
-    $caseField = [Printenician.Desktop].GetField('current',$instanceFlags)
+    $caseField = [PrintRx.Desktop].GetField('current',$instanceFlags)
     $openCase = $caseField.GetValue($panelUi)
     $openCase.GetType().GetField('Previous',$instanceFlags).SetValue($openCase,'001-incident')
-    [Printenician.Desktop].GetMethod('UpdateControls',$instanceFlags).Invoke($panelUi,@())
+    [PrintRx.Desktop].GetMethod('UpdateControls',$instanceFlags).Invoke($panelUi,@())
     $tabs = $window.FindName('TechTabs')
     $tabs.SelectedItem = $window.FindName('DriverPanel')
     $window.UpdateLayout()
     # Use a nonexistent queue so the test never sends to the runner's default printer.
-    $testTask = [Printenician.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null,'Synthetic driver B'))
+    $testTask = [PrintRx.Desktop].GetMethod('TracePage',$instanceFlags).Invoke($panelUi,@('missing-synthetic-printer-654901',$null,'Synthetic driver B'))
     Wait-Panel { $testTask.IsCompleted }
     $null = $testTask.GetAwaiter().GetResult()
     $steps = $window.FindName('TraceSteps').Items
@@ -286,7 +289,7 @@ try {
     Check ($window.FindName('TraceFinding').Text -like 'Printer driver:*' -and $window.FindName('SaveTrace').IsEnabled) 'Invalid printer yields an exportable driver-stage diagnosis'
     $pipeline = $window.FindName('TracePipeline').Items
     Check ($pipeline.Count -eq 8 -and $pipeline[1].State -eq 'Failed' -and $pipeline[7].State -eq 'Unobserved') 'Pipeline separates a failed driver from unobserved downstream stages'
-    $trace = [Printenician.Desktop].GetField('trace',$instanceFlags).GetValue($panelUi)
+    $trace = [PrintRx.Desktop].GetField('trace',$instanceFlags).GetValue($panelUi)
     # A failed open must offer a usable next step without tagging later unobserved stages.
     $tips = $window.FindName('NextChecks')
     $guide = $window.FindName('TraceGuidance')
@@ -313,7 +316,7 @@ try {
     } finally { Remove-Item -LiteralPath $tracePath }
     # A later inconclusive poll must not erase a recorded pause. A driver timeout
     # belongs to the pending stage, even if Windows never returned an error code.
-    $stepCtor = [Printenician.TraceStep].GetConstructors($instanceFlags)[0]
+    $stepCtor = [PrintRx.TraceStep].GetConstructors($instanceFlags)[0]
     $record = $trace.GetType().GetMethod('Record',$instanceFlags)
     foreach ($row in @(@('Queue','Blocked','Paused'),@('Queue','Unverified','Job lookup unavailable'),
                        @('Port handoff','Checking','Checking port'),@('Trace worker','Timed out','Check the queue'))) {
@@ -413,20 +416,20 @@ try {
             }
         }
     }
-    $env:PRINTENICIAN_CASE = $id
-    $env:PRINTENICIAN_PAPER = 'Letter'
-    $env:PRINTENICIAN_ONSET = 'WakeOrDock'
-    $env:PRINTENICIAN_PAGE = 'Untested'
-    $env:PRINTENICIAN_QUEUE = ''
-    $env:PRINTENICIAN_ACTION = 'healthy'
-    $env:PRINTENICIAN_PREVIOUS = ''
-    $env:PRINTENICIAN_STEP = '1'
+    $env:PRINTRX_CASE = $id
+    $env:PRINTRX_PAPER = 'Letter'
+    $env:PRINTRX_ONSET = 'WakeOrDock'
+    $env:PRINTRX_PAGE = 'Untested'
+    $env:PRINTRX_QUEUE = ''
+    $env:PRINTRX_ACTION = 'healthy'
+    $env:PRINTRX_PREVIOUS = ''
+    $env:PRINTRX_STEP = '1'
     $preview = & (Join-Path $root 'desktop/Capture.ps1') --dry-run
     Check ($preview -like 'Preview:*' -and !(Test-Path -LiteralPath $dir)) 'Desktop preview performs zero writes'
 
     # Use the GUI worker itself. Declining a locally restricted session must
     # produce no case, and accepting it must preserve the original policy evidence.
-    $kit = $assembly.GetType('Printenician.Kit').GetMethod('Extract', $flags).Invoke($null, @())
+    $kit = $assembly.GetType('PrintRx.Kit').GetMethod('Extract', $flags).Invoke($null, @())
     try {
         $worker = Join-Path $kit 'desktop\Capture.ps1'
         Check ([bool]((Get-Content -LiteralPath $worker -Stream Zone.Identifier) -match 'ZoneId=3')) 'Internet origin retained'
@@ -464,10 +467,10 @@ try {
         Check ((Get-ExecutionPolicy) -eq 'Restricted') 'Parent policy stays restricted'
         if ($TestApprovedPublisher) {
             $env:PSExecutionPolicyPreference = 'AllSigned'
-            $env:PRINTENICIAN_STEP = '2'
-            $env:PRINTENICIAN_ACTION = 'selected-queue'
-            $env:PRINTENICIAN_QUEUE = 'Printenician synthetic reappearing queue'
-            $env:PRINTENICIAN_PREVIOUS = '001-healthy'
+            $env:PRINTRX_STEP = '2'
+            $env:PRINTRX_ACTION = 'selected-queue'
+            $env:PRINTRX_QUEUE = 'PrintRx synthetic reappearing queue'
+            $env:PRINTRX_PREVIOUS = '001-healthy'
             $questions.Clear()
             $run.Invoke($null, @($kit.PSObject.BaseObject, $null, $decline))
             Check ($questions.Count -eq 0 -and (Test-Path (Join-Path $dir '002-selected-queue.txt'))) 'Approved AllSigned follow-up needs no prompts'
@@ -477,13 +480,13 @@ try {
             $configSig = Get-AuthenticodeSignature -LiteralPath (Join-Path $kit 'Configure-PrintRepair.ps1')
             $signer = $configSig.SignerCertificate
             if (!$store.Certificates.Contains($signer) -and $added.Thumbprint -notcontains $signer.Thumbprint) { $added += $signer }
-            $config = $assembly.GetType('Printenician.TechnicianTools').GetMethod('Configure',$flags)
+            $config = $assembly.GetType('PrintRx.TechnicianTools').GetMethod('Configure',$flags)
             $prompts = [Collections.Generic.List[string]]::new()
             $cancelChange = [Func[string,bool]]{ param($q) $prompts.Add($q); return $false }
             $null = $config.Invoke($null,@($kit.PSObject.BaseObject,$false,'S-1-5-21-1-2-3-1001',$allowKnown,$cancelChange))
             $null = $config.Invoke($null,@($kit.PSObject.BaseObject,$true,'',$allowKnown,$cancelChange))
             Check ($prompts.Count -eq 2 -and $prompts[0] -match 'S-1-5-21-1-2-3-1001' -and $prompts[1] -match 'Remove') 'Signed installer validates setup and removal before prompting for either change'
-            $native = $assembly.GetType('Printenician.TechnicianTools').GetMethod('NativeSample',$flags).Invoke($null,@($kit.PSObject.BaseObject))
+            $native = $assembly.GetType('PrintRx.TechnicianTools').GetMethod('NativeSample',$flags).Invoke($null,@($kit.PSObject.BaseObject))
             Check ($native -match 'USB print monitor' -and $native -match 'Print Spooler status') 'Native GUI worker uses the embedded kit without PowerShell'
         }
         # Damage only the test extraction and verify the error reaches the desktop before execution.
@@ -496,14 +499,14 @@ try {
     } finally { Remove-Item -LiteralPath $kit -Recurse -Force }
     $case = Get-Content -Raw -LiteralPath (Join-Path $dir 'case.json') | ConvertFrom-Json
     $sample = Get-Content -Raw -LiteralPath (Join-Path $dir '001-healthy.json') | ConvertFrom-Json
-    Check ($case.Onset -eq 'WakeOrDock') 'Capture persists the GUI onset in the case metadata'
+    Check ($case.Onset -eq 'None') 'A healthy case never records a stale fault onset'
     Check ($case.OriginalPolicy -eq 'Restricted') 'Case records the policy before consent'
     Check ($case.Kind -eq 'healthy' -and $sample.Capture -eq 'healthy') 'Known-good case metadata'
     Check ($sample.Snapshot.Service.State -eq 'OK') 'Live Windows service probe'
     Check (Test-Path -LiteralPath (Join-Path $dir '001-healthy.txt')) 'Readable findings'
 } finally {
     [Console]::InputEncoding = $oldInputEncoding
-    Remove-Item Env:PRINTENICIAN_ONSET -ErrorAction SilentlyContinue
+    Remove-Item Env:PRINTRX_ONSET -ErrorAction SilentlyContinue
     $env:PSExecutionPolicyPreference = $oldPolicy
     if ($store) {
         try { foreach ($cert in $added) { $store.Remove($cert) } } finally { $store.Close() }

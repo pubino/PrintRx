@@ -32,7 +32,9 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Printenician.exe --pattern SHA256SUMS.txt --dir candidate
+          assets=(--pattern PrintRx.exe --pattern PrintRx-plugin.zip)
+          if [[ "$TAG" =~ ^v0\.[12]\. ]]; then assets=(--pattern Printenician.exe); fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" "${assets[@]}" --pattern SHA256SUMS.txt --dir candidate
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: draft-assets
@@ -59,23 +61,36 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
-          $base = "https://github.com/pubino/printenician/releases/download/$env:RELEASE_TAG"
-          $p = Join-Path $env:LOCALAPPDATA 'Printenician.exe'
-          $sumFile = Join-Path $env:TEMP 'Printenician-SHA256SUMS.txt'
-          if (Test-Path -LiteralPath 'candidate/Printenician.exe') {
-              Copy-Item -LiteralPath 'candidate/Printenician.exe' -Destination $p
-              Copy-Item -LiteralPath 'candidate/SHA256SUMS.txt' -Destination $sumFile
-          } else {
-              Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/Printenician.exe" -OutFile $p
-              Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$base/SHA256SUMS.txt" -OutFile $sumFile
+          $base = "https://github.com/pubino/PrintRx/releases/download/$env:RELEASE_TAG"
+          $legacy = [version]($env:RELEASE_TAG.Substring(1)) -lt [version]'0.3.0'
+          $assets = if ($legacy) { @('Printenician.exe') } else { @('PrintRx.exe','PrintRx-plugin.zip') }
+          $assets = @($assets)
+          $null = New-Item -ItemType Directory -Path build -Force
+          foreach ($asset in $assets + @('SHA256SUMS.txt')) {
+              $destination = Join-Path build $asset
+              if (Test-Path -LiteralPath "candidate/$asset") {
+                  Copy-Item -LiteralPath "candidate/$asset" -Destination $destination
+              } else {
+                  Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $destination
+              }
           }
-          $sums = Get-Content -LiteralPath $sumFile -Raw
-          if ($sums.Trim() -notmatch '^([a-fA-F0-9]{64})  Printenician\.exe$') { throw 'Invalid checksum file' }
-          if ((Get-FileHash $p -Algorithm SHA256).Hash -ne $Matches[1]) { throw 'Download hash mismatch' }
+          $sums = @(Get-Content -LiteralPath build/SHA256SUMS.txt)
+          if ($sums.Count -ne $assets.Count) { throw 'Unexpected checksum file' }
+          foreach ($asset in $assets) {
+              $pattern = '^([a-fA-F0-9]{64})  ' + [regex]::Escape($asset) + '$'
+              $line = @($sums -cmatch $pattern)
+              if ($line.Count -ne 1 -or $line[0] -cnotmatch $pattern) { throw "Missing checksum for $asset" }
+              if ((Get-FileHash "build/$asset").Hash -ne $Matches[1]) { throw "Hash mismatch for $asset" }
+          }
+          $p = (Resolve-Path (Join-Path build $assets[0])).ProviderPath
           if ($env:RELEASE_TAG -ne 'v0.1.0') {
               & .\scripts\Test-ReleaseSignature.ps1 -Executable $p
               $version = [Reflection.AssemblyName]::GetAssemblyName($p).Version.ToString(3)
               if (('v' + $version) -ne $env:RELEASE_TAG) { throw 'Assembly version and release tag differ' }
+          }
+          if (!$legacy) {
+              python tests/Mcp.Tests.py
+              if ($LASTEXITCODE) { throw 'Released plugin validation failed' }
           }
           Add-Type -AssemblyName UIAutomationClient
           $process = Start-Process -FilePath $p -PassThru

@@ -12,7 +12,7 @@ using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 
-namespace Printenician
+namespace PrintRx
 {
     // Printer APIs can block inside a driver. This process receives one destination via
     // stdin, submits once, and streams only our job's observations back to the window.
@@ -31,7 +31,7 @@ namespace Printenician
         [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
 
         readonly string printer, output;
-        readonly string title = "Printenician " + Guid.NewGuid().ToString("N");
+        readonly string title = "PrintRx " + Guid.NewGuid().ToString("N");
         readonly DateTime started = DateTime.UtcNow;
         readonly HashSet<string> observations = new HashSet<string>();
         string stage;
@@ -100,7 +100,7 @@ namespace Printenician
                 using (var font = new Font("Arial", 12))
                 {
                     graphics.PageUnit = GraphicsUnit.Inch;
-                    graphics.DrawString("Printenician test page", font, Brushes.Black, .15f, .15f);
+                    graphics.DrawString("PrintRx test page", font, Brushes.Black, .15f, .15f);
                     graphics.DrawString("Windows job " + job, font, Brushes.Black, .15f, .45f);
                     graphics.DrawString(started.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"), font, Brushes.Black, .15f, .75f);
                 }

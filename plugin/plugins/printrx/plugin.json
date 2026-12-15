@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "printrx",
+  "version": "0.3.0",
+  "description": "Diagnose Windows printers, send a test page and interpret saved printer cases.",
+  "homepage": "https://github.com/pubino/PrintRx",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "PrintRx",
+        "shortDescription": "Diagnose printing on this Windows PC",
+        "defaultPrompt": ["Check why my printer stopped printing.", "Compare my baseline and incident cases."]
+      }
+    }
+  }
+}
