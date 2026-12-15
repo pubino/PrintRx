@@ -6,32 +6,64 @@ on:
 permissions:
   contents: read
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned linters
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --require-hashes -r requirements/lint.txt
+          pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force"
+      - name: Lint PowerShell and Python
+        run: make lint
   windows:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Provenance lets the release workstation verify the unsigned build before signing it.
+      id-token: write
+      attestations: write
     defaults:
       run:
         shell: powershell
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check whitespace
         run: git -c core.whitespace=cr-at-eol diff-tree --check --root HEAD
       - name: Build desktop application with compiler warnings as errors
+        id: build
         run: .\scripts\Build.ps1
+      # Each suite runs after a successful build even if an earlier suite failed,
+      # so one run reports every failing area.
       - name: Verify signed runtime scripts in the build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\PrintRx.exe -EmbeddedOnly
       - name: Exercise console and policy behavior
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\tests\Check.ps1
       - name: Exercise the packaged CLI
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\tests\Console.Tests.ps1
       - name: Exercise the packaged desktop plugin
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           # Release packaging replaces the unsigned candidate after the executable is signed.
           .\scripts\Package-Plugin.ps1
           python tests/Mcp.Tests.py
+          if ($LASTEXITCODE) { throw 'Plugin tests failed' }
       - name: Render windows and capture a healthy baseline
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: Windows-desktop
           path: |
@@ -44,3 +76,10 @@ jobs:
             build/driver.png
             build/advanced.png
           if-no-files-found: error
+      - name: Attest the unsigned build
+        if: ${{ success() && github.event_name == 'push' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            build/PrintRx.exe
+            build/PrintRx-plugin.zip
