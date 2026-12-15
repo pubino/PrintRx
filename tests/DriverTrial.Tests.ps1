@@ -31,6 +31,9 @@ function Inspect { Invoke-DriverTrial inspect $q.Name '' '' '' '' $root }
 function SwitchB { Invoke-DriverTrial switch $q.Name 'Driver B' 'Driver A' $port '' $root }
 function RestoreA { Invoke-DriverTrial restore $q.Name '' $q.DriverName $port $trial.TrialId $root }
 try {
+    # A portable dry run must return before reading Windows identity or creating rollback files.
+    $preview = & (Join-Path (Split-Path $PSScriptRoot) 'technician/DriverTrial.ps1') -Action switch -QueueName $q.Name --dry-run
+    Check ($preview -like 'Preview: switch*' -and !(Test-Path $root) -and !$test.DriverWrites) 'Documented double-dash preview performs zero writes'
     $view = Inspect
     $port = $view.PortKey
     Check ($view.Current -eq 'Driver A' -and $view.Candidates.Count -eq 1 -and $view.Candidates[0] -eq 'Driver B' -and !(Test-Path $root)) 'Read-only inspection of the literal local queue'

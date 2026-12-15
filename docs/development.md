@@ -17,7 +17,7 @@ On an isolated Windows PC with two installed drivers, run the packaged driver ro
 .\tests\DriverTrial.Windows.ps1 -Original 'Microsoft Print To PDF' -Alternative 'Microsoft Virtual Print Class Driver' -Port 'PORTPROMPT:'
 ```
 
-The test creates and removes its own queue. It checks driver B, recovery from a fresh read, the original driver and port, and the restored paper, duplex and color defaults.
+For a zero-write preview of the worker entry point, run `.\technician\DriverTrial.ps1 -Action switch --dry-run`. The live test creates and removes its own queue. It checks driver B, recovery from a fresh read, the original driver and port, and the restored paper, duplex and color defaults.
 
 The publisher test temporarily approves the validated signing certificates for the test user and removes its grants on exit. Use an isolated Windows test account.
 
