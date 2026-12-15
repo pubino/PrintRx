@@ -47,19 +47,13 @@ try {
         $path = Join-Path $temp ([IO.Path]::GetFileName($name))
         $source = $assembly.GetManifestResourceStream($name)
         try {
-            $file = [IO.File]::Create($path)
-            try { $source.CopyTo($file) } finally { $file.Dispose() }
+            # Not $file: PowerShell variables ignore case, so that would coerce into the [string] $File parameter.
+            $copy = [IO.File]::Create($path)
+            try { $source.CopyTo($copy) } finally { $copy.Dispose() }
         } finally { $source.Dispose() }
         Assert-SignedByPublisher $path
     }
-} finally {
-    # Antivirus can hold a freshly written script briefly. A leftover temp copy must not hide
-    # the verification result, so retry and then only warn.
-    foreach ($attempt in 1..10) {
-        try { Remove-Item -LiteralPath $temp -Recurse -Force; break }
-        catch { if ($attempt -eq 10) { Write-Warning "Could not remove $temp`: $($_.Exception.Message)" } else { Start-Sleep -Milliseconds 500 } }
-    }
-}
+} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 $count = $expected.Count
 if (!$EmbeddedOnly) { $count++ }
 Write-Output "$count timestamped Princeton University signatures verified by Windows."

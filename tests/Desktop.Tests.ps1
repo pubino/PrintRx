@@ -225,7 +225,8 @@ if ($TestPrinterConnection) {
         $driver = 'Microsoft IPP Class Driver'
         if (!(Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $driver }
         Add-Printer -Name $hostQueue -DriverName $driver -PortName 'PORTPROMPT:' -Shared -ShareName $share
-        Add-Printer -ConnectionName "\\localhost\$share"
+        # The print router rejects "localhost" as a server name, so connect through the computer name.
+        Add-Printer -ConnectionName "\\$env:COMPUTERNAME\$share"
         $connection = @(Get-Printer | Where-Object { $_.Type -eq 'Connection' -and $_.Name -like "*\$hostQueue" })[0].Name
         if (!$connection) { throw 'Windows listed no connection after Add-Printer.' }
     } catch { Skip "Loopback printer connection unavailable: $($_.Exception.Message)" }
@@ -658,7 +659,7 @@ try {
             $env:PRINTRX_ACTION = 'observation'
             $env:PRINTRX_PREVIOUS = ''
             $body = (Get-Content -Raw -LiteralPath (Join-Path $root 'desktop/Capture.ps1')) -replace '(?s)# SIG # Begin signature block.*$',''
-            foreach ($usages in @(,@('1.3.6.1.5.5.7.3.3')), @(,@('1.3.6.1.5.5.7.3.3',$identityEku))) {
+            foreach ($usages in @('1.3.6.1.5.5.7.3.3'), @('1.3.6.1.5.5.7.3.3',$identityEku)) {
                 $impostor = New-TestCertificate 'CN=Princeton University' $usages (Get-Date).AddDays(-1) (Get-Date).AddDays(2)
                 try {
                     Set-StoreCertificate Root LocalMachine $impostor
@@ -673,7 +674,11 @@ try {
                     catch { $reason = $_.Exception.GetBaseException().Message }
                     Check ($reason -like '*could not verify*Capture.ps1*' -and $questions.Count -eq 0) "A trusted look-alike signer is rejected before any prompt ($($usages -join ', '): $reason)"
                     $reason = ''
+                    # The release script is unsigned, so lift the AllSigned capture policy while it runs.
+                    $policy = $env:PSExecutionPolicyPreference
+                    $env:PSExecutionPolicyPreference = 'Bypass'
                     try { $null = & (Join-Path $root 'scripts/Test-ReleaseSignature.ps1') -File $worker } catch { $reason = $_.Exception.Message }
+                    finally { $env:PSExecutionPolicyPreference = $policy }
                     Check ($reason -like '*Unexpected publisher*') "Release verification rejects the look-alike signer ($reason)"
                 } finally {
                     Set-StoreCertificate Root LocalMachine $impostor -Remove
