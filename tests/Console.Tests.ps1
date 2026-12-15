@@ -1,8 +1,8 @@
 #requires -version 5.1
 # Exercise the shipped Windows-subsystem EXE, including redirection and process exit codes.
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path (Split-Path $PSScriptRoot) 'build\Printenician.exe'
-$dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('Printenician checks ' + [guid]::NewGuid()))).FullName
+$exe = Join-Path (Split-Path $PSScriptRoot) 'build\PrintRx.exe'
+$dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('PrintRx checks ' + [guid]::NewGuid()))).FullName
 $count = 0
 function Check($value, $label) {
     if (!$value) { throw $label }

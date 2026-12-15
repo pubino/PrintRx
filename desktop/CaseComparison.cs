@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Printenician
+namespace PrintRx
 {
     internal sealed class SavedCase
     {
@@ -51,7 +51,7 @@ namespace Printenician
             Id = (string)metadata.Element("Incident");
             Kind = (string)metadata.Element("Kind") ?? "Case";
             if ((string)metadata.Element("Schema") != "1" || string.IsNullOrWhiteSpace(Id))
-                throw new InvalidDataException("This file does not contain a supported Printenician case.");
+                throw new InvalidDataException("This file does not contain a supported PrintRx case.");
             if (names.Length == 0) throw new InvalidDataException("This case has no completed captures.");
             if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
                 throw new InvalidDataException("This case contains duplicate capture names.");

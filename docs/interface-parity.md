@@ -1,9 +1,9 @@
 # Use the GUI or console
 
-These workflows are available in the **v0.2.7 QA build**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
+These workflows are available in the **PrintRx v0.3.0 release**. Open the EXE for the GUI. For the interactive console, run this in Windows PowerShell from the folder containing the EXE. Enter exits the menu.
 
 ```powershell
-Start-Process .\Printenician.exe -ArgumentList '--console staff' -NoNewWindow -Wait
+Start-Process .\PrintRx.exe -ArgumentList '--console staff' -NoNewWindow -Wait
 ```
 
 Technicians can open **Advanced → Console** in the GUI or use `--console technician` from an administrator-controlled installation. **M** switches roles. Staff switching to Technician receive a Windows elevation prompt when required. In elevated Staff preview, test pages print normally and restart requests are simulated.
@@ -14,7 +14,7 @@ Technicians can open **Advanced → Console** in the GUI or use `--console techn
 | Send one test page and record what came out | Select printer → Send test page → choose observed output | **T**, select printer number, then record output |
 | Export a status report, including the last test in this session | Staff → Save report for IT | **E** |
 | Open Windows printer settings or request a restart | Open printers or Restart printing | **P** or **R** |
-| Capture a baseline or investigate a failure | Select printer, expected paper and onset, then Capture healthy baseline or Capture incident | **C**, select printer, paper, onset and case type |
+| Capture a baseline or investigate a failure | Select printer, expected paper and onset, then Capture healthy baseline or Capture incident | **C**, select printer, paper and case type. Incidents require an onset or Unknown |
 | Follow a case, including after a restart | Capture again, Attach reappearing printer, Restart printing or Export case ZIP | Inside the case use **C**, **S**, **R** or **Z**. Enter finishes the case. |
 | Install an additional local driver | Technician → Drivers → Install driver… | **I** opens the Windows Add Printer Driver Wizard |
 | Test a different installed driver on the same queue and restore A | Technician → Drivers | **A** to inspect, switch or restore. Use **T** for each test page. |
@@ -28,12 +28,12 @@ A technician restart saves a fresh capture before interrupting printing. Check f
 
 ## Run a single command
 
-Use the following Windows PowerShell commands with the QA executable. The pipeline waits for this Windows GUI executable and displays its console output. Check `$LASTEXITCODE` immediately afterward. Zero means the operation completed. A test returns **3** for an observed failure, blockage or timeout. Other errors return **1**. Physical delivery requires an operator’s observation.
+Use the following Windows PowerShell commands with PrintRx.exe. The pipeline waits for this Windows GUI executable and displays its console output. Check `$LASTEXITCODE` immediately afterward. Zero means the operation completed. A test returns **3** for an observed failure, blockage or timeout. Other errors return **1**. Physical delivery requires an operator’s observation.
 
 ```powershell
-.\Printenician.exe --cli version | Out-Host
-.\Printenician.exe --cli status --out .\status.json | Out-Host
-.\Printenician.exe --cli test-page --printer 'Microsoft Print to PDF' --pdf .\page.pdf --out .\test.json | Out-Host
+.\PrintRx.exe --cli version | Out-Host
+.\PrintRx.exe --cli status --out .\status.json | Out-Host
+.\PrintRx.exe --cli test-page --printer 'Microsoft Print to PDF' --pdf .\page.pdf --out .\test.json | Out-Host
 ```
 
 Use the printer name shown by **status**. For a physical printer, omit `--pdf`. Use new filenames for test outputs. JSON reports use queue identifiers and omit document names. Unattended tests leave the physical result unchecked. To record observed output, use the interactive test workflow.
@@ -41,12 +41,12 @@ Use the printer name shown by **status**. For a physical printer, omit `--pdf`. 
 Run the following as a technician. `--trace` exports the same job trace as the GUI. `captures` lists valid capture names. Each case input can be a directory, its `case.json`, or an exported ZIP. Omitting a capture name selects the latest capture on that side.
 
 ```powershell
-.\Printenician.exe --cli test-page --printer 'Front Desk' --trace .\trace.json | Out-Host
-.\Printenician.exe --cli captures .\working.zip | Out-Host
-.\Printenician.exe --cli compare --baseline .\working.zip --before 001-healthy.json --incident .\incident.zip --out .\comparison.json | Out-Host
-.\Printenician.exe --cli log status | Out-Host
-.\Printenician.exe --cli log enabled | Out-Host
-.\Printenician.exe --cli log disabled | Out-Host
+.\PrintRx.exe --cli test-page --printer 'Front Desk' --trace .\trace.json | Out-Host
+.\PrintRx.exe --cli captures .\working.zip | Out-Host
+.\PrintRx.exe --cli compare --baseline .\working.zip --before 001-healthy.json --incident .\incident.zip --out .\comparison.json | Out-Host
+.\PrintRx.exe --cli log status | Out-Host
+.\PrintRx.exe --cli log enabled | Out-Host
+.\PrintRx.exe --cli log disabled | Out-Host
 ```
 
 Use `--after` to specify the incident capture. Reading log status works as staff. Changing it persists on the PC. For unattended setup and removal, use the signed configuration script. [Pilot setup](operations.md)

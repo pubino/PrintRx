@@ -1,8 +1,9 @@
 # Repository map
 
-Printenician provides staff printer recovery and local technician diagnostics for Windows.
+PrintRx provides staff printer recovery and local technician diagnostics for Windows.
 
 - `desktop/` contains the WPF interface, shared console commands, case sessions, capture bridge, and read-only comparison of saved case files.
+- `plugin/` contains the ChatGPT Desktop marketplace and printer-help skill. The bundled EXE serves local MCP over stdio with `--mcp`. Keep stdout protocol-only and use redacted queue identifiers in chat.
 - `technician/` owns probes, incident files, comparisons and native fallback checks.
 - `staff/` owns console launch and policy preflight. `Configure-PrintRepair.ps1` grants access to the fixed restart task.
 - `scripts/` builds the portable executable. `tests/` validates console, policy and desktop behavior.

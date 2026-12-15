@@ -9,7 +9,7 @@ using System.Runtime.Serialization;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace Printenician
+namespace PrintRx
 {
     [DataContract]
     public sealed class TraceStep

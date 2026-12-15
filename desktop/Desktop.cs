@@ -14,10 +14,10 @@ using System.Windows.Controls;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.2.7.0")]
-[assembly: AssemblyProduct("Printenician")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyProduct("PrintRx")]
 
-namespace Printenician
+namespace PrintRx
 {
     public static class Program
     {
@@ -34,7 +34,13 @@ namespace Printenician
                 if (Console.IsOutputRedirected) QueueInventory.WriteWorkerResult();
                 return;
             }
-            if (args.Length > 0)
+            if (args.Length == 1 && args[0] == "--mcp")
+            {
+                McpServer.Start();
+                return;
+            }
+            bool prepare = args.Length == 1 && (args[0] == "--prepare-healthy" || args[0] == "--prepare-incident");
+            if (args.Length > 0 && !prepare)
             {
                 Environment.ExitCode = ConsoleApp.Start(args);
                 return;
@@ -43,9 +49,11 @@ namespace Printenician
             {
                 var app = new Application();
                 var desktop = new Desktop(IsAdministrator());
+                if (prepare && IsAdministrator())
+                    desktop.PrepareCapture(args[0] == "--prepare-healthy");
                 app.Run(desktop.Window);
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Printenician"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "PrintRx"); }
         }
 
         internal static bool IsAdministrator()
@@ -68,7 +76,7 @@ namespace Printenician
         DriverTrial drivers;
         PrintCase current = new PrintCase();
         string kit;
-        internal static readonly string[] OnsetCodes = { "Unknown", "WakeOrDock", "DuringPrinting" };
+        internal static readonly string[] OnsetCodes = { "None", "Unknown", "WakeOrDock", "DuringPrinting" };
         internal static readonly string[] PageCodes = { "Untested", "PrintedCorrectly", "WrongPaper", "NoPage" };
         internal static readonly string[] PaperCodes = { "Unspecified", "Letter", "A4", "Legal" };
 
@@ -122,14 +130,14 @@ namespace Printenician
             Button("RestoreDriver").Click += async delegate { if (drivers != null && drivers.Active) await DriverOperation(true); };
             Combo("Paper").ItemsSource = new[] { "Unknown", "Letter", "A4", "Legal" };
             Combo("Paper").SelectedIndex = 0;
-            Combo("Onset").ItemsSource = new[] { "Unknown", "After wake or docking", "During printing" };
+            Combo("Onset").ItemsSource = new[] { "None", "Unknown", "After wake or docking", "During printing" };
             Combo("Onset").SelectedIndex = 0;
             Button("AttachQueue").Click += async delegate { if (technician && !busy) await AttachQueue(); };
             Button("SetupAccess").Click += async delegate { await ConfigureAccess(false); };
             Button("RemoveAccess").Click += async delegate { await ConfigureAccess(true); };
             Button("NativeSample").Click += async delegate {
                 if (!technician || busy) return;
-                var dialog = new SaveFileDialog { Filter = "Text report|*.txt", FileName = "Printenician-native-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt" };
+                var dialog = new SaveFileDialog { Filter = "Text report|*.txt", FileName = "PrintRx-native-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt" };
                 if (dialog.ShowDialog(Window) != true) return;
                 await RunBusy("Collecting native checks…", () => Task.Run(delegate {
                     File.WriteAllText(dialog.FileName, TechnicianTools.NativeSample(GetKit()));
@@ -155,7 +163,7 @@ namespace Printenician
                     "Restarting briefly interrupts every printer on this PC. Waiting pages may print again. Continue?";
                 if (MessageBox.Show(Window, prompt,
                     "Restart printing?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                if (preview) { Status("Staff restart simulated. To verify delegated access, run Printenician as the staff member."); return; }
+                if (preview) { Status("Staff restart simulated. To verify delegated access, run PrintRx as the staff member."); return; }
                 if (technician) await Capture("before-restart");
                 else await RunBusy("Waiting for the printing service...", delegate { return Task.Run((Func<string>)RestartAsStaff); });
             };
@@ -223,6 +231,13 @@ namespace Printenician
             if (previous == host) return;
             previous.Children.Remove(panel);
             host.Children.Insert(0, panel);
+        }
+
+        internal void PrepareCapture(bool healthy)
+        {
+            Status(healthy ? "Choose the printer and select Capture healthy baseline." :
+                "Choose the printer and when the fault was first noticed, then select Capture incident.");
+            Window.ContentRendered += delegate { if (healthy) Button("Healthy").Focus(); else Combo("Onset").Focus(); };
         }
 
         void SetMode(bool useTechnician)
@@ -351,7 +366,7 @@ namespace Printenician
         {
             if (technician || busy) return;
             var dialog = new SaveFileDialog { Title = "Save report for IT", Filter = "Printer status report (*.json)|*.json",
-                FileName = "Printenician-status-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", DefaultExt = ".json" };
+                FileName = "PrintRx-status-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", DefaultExt = ".json" };
             if (dialog.ShowDialog(Window) != true) return;
             report.Export(dialog.FileName);
             Status("Printer status report saved to " + dialog.FileName);
@@ -485,7 +500,7 @@ namespace Printenician
                     if (key != null) driver = key.GetValue("Printer Driver") as string;
             if (string.Equals(driver, "Microsoft Print To PDF", StringComparison.OrdinalIgnoreCase))
             {
-                var dialog = new SaveFileDialog { Title = "Save test page PDF", Filter = "PDF file (*.pdf)|*.pdf", FileName = "Printenician-test.pdf" };
+                var dialog = new SaveFileDialog { Title = "Save test page PDF", Filter = "PDF file (*.pdf)|*.pdf", FileName = "PrintRx-test.pdf" };
                 if (dialog.ShowDialog(Window) != true) return;
                 output = dialog.FileName;
             }
@@ -546,7 +561,7 @@ namespace Printenician
         {
             if (trace == null || busy) return;
             var dialog = new SaveFileDialog { Title = "Save job trace", Filter = "Job trace (*.json)|*.json",
-                FileName = "Printenician-trace-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json" };
+                FileName = "PrintRx-trace-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json" };
             if (dialog.ShowDialog(Window) != true) return;
             trace.Export(dialog.FileName);
             Status("Job trace saved to " + dialog.FileName);
@@ -653,6 +668,13 @@ namespace Printenician
             if (!technician || busy) return;
             string queue = TestDestination(), paper = PaperCodes[Combo("Paper").SelectedIndex],
                 onset = OnsetCodes[Combo("Onset").SelectedIndex], page = PageCodes[Combo("Page").SelectedIndex];
+            if (verb == "incident" && onset == "None")
+            {
+                Status("Choose when the fault was first noticed. Select Unknown if you are unsure.");
+                Combo("Onset").Focus();
+                return;
+            }
+            if (verb == "healthy") { onset = "None"; Combo("Onset").SelectedIndex = 0; }
             await RunBusy("Collecting printer evidence…", async delegate {
                 string findings;
                 try {
@@ -682,7 +704,7 @@ namespace Printenician
 
         string GetKit()
         {
-            if (!technician || !Program.IsAdministrator()) throw new UnauthorizedAccessException("Open Printenician from an administrator-controlled location as administrator.");
+            if (!technician || !Program.IsAdministrator()) throw new UnauthorizedAccessException("Open PrintRx from an administrator-controlled location as administrator.");
             if (kit == null) kit = Kit.Extract();
             return kit;
         }
@@ -699,7 +721,7 @@ namespace Printenician
 
         void Export()
         {
-            var dialog = new SaveFileDialog { Filter = "ZIP archive|*.zip", FileName = "Printenician-" + current.Id + ".zip" };
+            var dialog = new SaveFileDialog { Filter = "ZIP archive|*.zip", FileName = "PrintRx-" + current.Id + ".zip" };
             if (dialog.ShowDialog(Window) != true) return;
             current.Export(dialog.FileName);
             Status("Case ZIP saved to " + dialog.FileName);
@@ -714,7 +736,7 @@ namespace Printenician
         internal static string Extract()
         {
             // Only elevated tools need a script kit. Inherit the protected Program Files ACL.
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Printenician-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrintRx-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {

@@ -13,7 +13,7 @@ using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Printenician
+namespace PrintRx
 {
     [DataContract]
     internal sealed class PrinterReading

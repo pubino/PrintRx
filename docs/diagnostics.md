@@ -2,7 +2,7 @@
 
 ## Staff status report
 
-Open Printenician under the affected account. Printers load automatically. Select the affected printer, or use **Refresh status** to check again. Choose **Send test page** to print one page and record the result. **Save report for IT…** includes the latest test evidence and your answer under `TestPage` when a test has run. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
+Open PrintRx under the affected account. Printers load automatically. Select the affected printer, or use **Refresh status** to check again. Choose **Send test page** to print one page and record the result. **Save report for IT…** includes the latest test evidence and your answer under `TestPage` when a test has run. The JSON records the UTC capture time, app version, mode, spooler and print-history status, and the visible queues. Match the selected queue using `SelectedQueueKey`. Each queue includes Windows status flags, job count, driver name and port when available. Queue names and custom port names are replaced with identifiers. The report excludes document titles and owners.
 
 **Disabled** on the Operational log means Windows was not recording that channel at capture time. **Running** means the spooler service was active. Check the printer itself for the page. **Access denied**, **Unavailable**, **Timed out** and null job counts indicate a missing observation. A reported count of zero is a successful measurement. Staff preview uses the elevated account for reads. Run normally as the affected staff member to see their actual queues and permissions.
 
@@ -25,6 +25,8 @@ Fast jobs can leave the queue between samples. The monitor checks the local queu
 Choose **Observed output** and **Save job trace…** to save the timestamped timeline as JSON. The export uses a queue identifier and omits document titles, owners and output paths.
 
 ## Technician case
+
+A healthy baseline records **None** for fault onset. To capture an incident, choose **After wake or docking**, **During printing**, or **Unknown**. Earlier cases keep their recorded values.
 
 To collect print history for an intermittent fault, select **Enable print log** in Technician **Diagnostics** before reproducing it. Windows saves this setting on the PC across app and Windows restarts. Earlier jobs cannot be recovered from a period when the channel was disabled. Select **Disable print log** to stop future events. Previously recorded events remain subject to the channel’s retention settings. **Refresh status** reads the current setting if another administrator or policy changes it.
 

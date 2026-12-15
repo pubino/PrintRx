@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
-namespace Printenician
+namespace PrintRx
 {
     internal sealed class ConsoleApp : IDisposable
     {
@@ -15,13 +15,13 @@ namespace Printenician
         [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr handle);
         [DllImport("kernel32.dll")] static extern bool SetStdHandle(int handle, IntPtr value);
 
-        const string Usage = @"Printenician --console [staff|technician]
-Printenician --cli version
-Printenician --cli status [--printer NAME] [--out REPORT.json]
-Printenician --cli test-page --printer NAME [--pdf FILE.pdf] [--out REPORT.json] [--trace TRACE.json]
-Printenician --cli compare --baseline CASE --incident CASE [--before CAPTURE] [--after CAPTURE] [--out DIFF.json]
-Printenician --cli log enabled|disabled|status
-Printenician --cli captures CASE
+        const string Usage = @"PrintRx --console [staff|technician]
+PrintRx --cli version
+PrintRx --cli status [--printer NAME] [--out REPORT.json]
+PrintRx --cli test-page --printer NAME [--pdf FILE.pdf] [--out REPORT.json] [--trace TRACE.json]
+PrintRx --cli compare --baseline CASE --incident CASE [--before CAPTURE] [--after CAPTURE] [--out DIFF.json]
+PrintRx --cli log enabled|disabled|status
+PrintRx --cli captures CASE
 CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
         readonly bool elevated = Program.IsAdministrator();
         bool technician;
@@ -257,7 +257,7 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             CaseComparison comparison = null;
             while (true)
             {
-                Console.WriteLine("\nPrintenician v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
+                Console.WriteLine("\nPrintRx v{0} | {1}", typeof(ConsoleApp).Assembly.GetName().Version.ToString(3), Mode);
                 Console.WriteLine("[S] Status  [T] Test page  [E] Save report for IT  [P] Printer settings  [R] Restart");
                 if (technician) Console.WriteLine("[C] Open case  [B] Compare cases  [L] Print log  [2] Set up staff restart  [3] Remove staff restart\n[N] Native checks  [D] Device Manager  [V] Event Viewer  [A] Driver A/B test  [I] Install driver");
                 if (technician && comparison != null) Console.WriteLine("[X] Export comparison  [K] Clear comparison");
@@ -352,8 +352,8 @@ CASE accepts a directory, case.json or case ZIP. Capture names include .json.";
             var current = new PrintCase();
             string queue = PickQueue();
             string paper = Pick("Expected paper (Enter for unknown)", Desktop.PaperCodes, true) ?? "Unspecified";
-            string onset = Pick("Fault onset (Enter for unknown)", Desktop.OnsetCodes, true) ?? "Unknown";
             string action = restart ? "before-restart" : Pick("Case type", new[] { "incident", "healthy" });
+            string onset = action == "healthy" ? "None" : Pick("Fault first noticed (choose Unknown if unsure)", Desktop.OnsetCodes.Skip(1).ToArray());
             string page = "Untested";
             while (true)
             {

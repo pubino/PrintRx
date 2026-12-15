@@ -9,7 +9,7 @@ using System.Windows.Controls;
 using System.Xml;
 using Microsoft.Win32;
 
-namespace Printenician
+namespace PrintRx
 {
     internal sealed class ComparisonPanel
     {
@@ -129,7 +129,7 @@ namespace Printenician
         async Task Browse(ComboBox target)
         {
             var dialog = new OpenFileDialog { Title = target == left ? "Open baseline case" : "Open post-incident case",
-                Filter = "Printenician case (case.json or ZIP)|case.json;*.zip", CheckFileExists = true };
+                Filter = "PrintRx case (case.json or ZIP)|case.json;*.zip", CheckFileExists = true };
             if (Directory.Exists(root)) dialog.InitialDirectory = root;
             if (dialog.ShowDialog(window) != true) return;
             string file = dialog.FileName;
@@ -149,7 +149,7 @@ namespace Printenician
         {
             if (displayed == null) return;
             var dialog = new SaveFileDialog { Title = "Export comparison results", Filter = "Comparison report (*.json)|*.json",
-                FileName = "Printenician-comparison.json", DefaultExt = ".json" };
+                FileName = "PrintRx-comparison.json", DefaultExt = ".json" };
             if (dialog.ShowDialog(window) != true) return;
             try { displayed.Export(dialog.FileName); status.Text = "Comparison exported to " + dialog.FileName + Environment.NewLine + displayed.CaptureTimes; }
             catch (Exception ex) { status.Text = ex.GetBaseException().Message; }

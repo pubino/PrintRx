@@ -19,18 +19,24 @@ jobs:
       - name: Build desktop application with compiler warnings as errors
         run: .\scripts\Build.ps1
       - name: Verify signed runtime scripts in the build
-        run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\Printenician.exe -EmbeddedOnly
+        run: .\scripts\Test-ReleaseSignature.ps1 -Executable build\PrintRx.exe -EmbeddedOnly
       - name: Exercise console and policy behavior
         run: .\tests\Check.ps1
       - name: Exercise the packaged CLI
         run: .\tests\Console.Tests.ps1
+      - name: Exercise the packaged desktop plugin
+        run: |
+          # Release packaging replaces the unsigned candidate after the executable is signed.
+          .\scripts\Package-Plugin.ps1
+          python tests/Mcp.Tests.py
       - name: Render windows and capture a healthy baseline
         run: .\tests\Desktop.Tests.ps1 -TestApprovedPublisher
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: Windows-desktop
           path: |
-            build/Printenician.exe
+            build/PrintRx.exe
+            build/PrintRx-plugin.zip
             build/staff.png
             build/technician.png
             build/comparison.png
