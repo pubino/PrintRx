@@ -9,7 +9,7 @@ set "candidate=build\PrintRx-%RANDOM%-%RANDOM%-%RANDOM%.exe"
 "%framework%\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ /utf8output ^
  /lib:"%refs%" /reference:PresentationCore.dll,PresentationFramework.dll,WindowsBase.dll,System.Printing.dll,ReachFramework.dll ^
  /reference:System.Net.Http.dll,System.Web.Extensions.dll,System.Drawing.dll,System.Xml.Linq.dll,System.Runtime.Serialization.dll,System.IO.Compression.dll,System.Xaml.dll,System.ServiceProcess.dll,Microsoft.CSharp.dll,System.IO.Compression.FileSystem.dll ^
- /resource:Configure-PrintRepair.ps1,kit/Configure-PrintRepair.ps1 ^
+ /resource:LICENSE,LICENSE /resource:Configure-PrintRepair.ps1,kit/Configure-PrintRepair.ps1 ^
  "/resource:Printer Technician.cmd,kit/Printer Technician.cmd" ^
  /resource:staff/Launch.cmd,kit/staff/Launch.cmd /resource:staff/PrinterHelp.ps1,kit/staff/PrinterHelp.ps1 ^
  "/resource:staff/Printer Help.cmd,kit/staff/Printer Help.cmd" ^
